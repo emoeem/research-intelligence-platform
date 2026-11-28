@@ -164,6 +164,13 @@ impl EmbedWorkerProvider {
     }
 
     pub(crate) fn dispatch(&self, input: Value) -> Result<Value, ParserErr> {
+        // 宿主优先分支（PB-014 面：RIP_EMBED_HOST=1 = 系统软件包 python3 直接
+        // 执行同一 worker 本体，D-TC-03 帧协议；容器面镜像缺席或宿主软件包
+        // 纪律时启用。backend 字段由 worker 自报，宿主 ONNX 真实后端 = 同一
+        // 512 维语义面）。
+        if std::env::var("RIP_EMBED_HOST").as_deref() == Ok("1") {
+            return self.dispatch_host(input);
+        }
         let env = self.env()?;
         let image = env.manifest["runtime"]["image"]
             .as_str()
@@ -278,6 +285,72 @@ impl EmbedWorkerProvider {
             .envelope
             .result
             .ok_or_else(|| ParserErr("result missing".to_string()))
+    }
+
+    /// 宿主执行面：spawn 系统包 python3 跑同一 worker 本体，讲 worker 协议
+    /// （JSON-RPC：initialize → execute，python_worker adapter 同序同形）。
+    /// task = 入参原样；模型目录由 worker default_model_dir 解析（仓库
+    /// models/bge-small-zh-v1.5，可经 EMBEDDING_MODEL_DIR 覆盖）；宿主
+    /// onnxruntime 真实后端 = 同一 512 维语义面，backend 字段 worker 自报。
+    fn dispatch_host(&self, input: Value) -> Result<Value, ParserErr> {
+        // 宿主面跑容器同款入口 containerfiles/rip-embed/embed_tools.py embed
+        // （D-TC-03 帧：stdin 请求 {"run_id","input"}，stdout 结果帧），输出
+        // 数据形状与容器逐字段一致（vectors=[[f32]×512]/dim/model/backend）。
+        // /app 硬编码 sys.path 由 PYTHONPATH 前置仓库 workers/python 兜底；
+        // 模型目录走 worker 内 _REPO_ROOT 解析（EMBEDDING_MODEL_DIR 可覆盖）。
+        let mut child = std::process::Command::new("python3")
+            .arg("containerfiles/rip-embed/embed_tools.py")
+            .arg("embed")
+            .env(
+                "PYTHONPATH",
+                std::env::var("PYTHONPATH")
+                    .map(|p| format!("workers/python:{p}"))
+                    .unwrap_or_else(|_| "workers/python".to_string()),
+            )
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| ParserErr(format!("host worker spawn: {e}")))?;
+        {
+            let stdin = child
+                .stdin
+                .as_mut()
+                .ok_or_else(|| ParserErr("stdin closed".to_string()))?;
+            let request = json!({
+                "run_id": crate::new_entity_id("rn-host-"),
+                "input": input,
+            });
+            use std::io::Write;
+            writeln!(stdin, "{request}")
+                .map_err(|e| ParserErr(format!("host worker write: {e}")))?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| ParserErr(format!("host worker wait: {e}")))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let frame: Value = stdout
+            .lines()
+            .next()
+            .and_then(|l| serde_json::from_str(l).ok())
+            .ok_or_else(|| {
+                ParserErr(format!(
+                    "host worker frame invalid: {}",
+                    stdout.chars().take(200).collect::<String>()
+                ))
+            })?;
+        if frame["status"].as_str() != Some("result") {
+            let msg = frame["error"]["message"]
+                .as_str()
+                .unwrap_or("unknown host worker failure")
+                .to_string();
+            return Err(ParserErr(format!("tool run failed: {msg}")));
+        }
+        let data = frame["data"].clone();
+        if data.is_null() {
+            return Err(ParserErr("result missing".to_string()));
+        }
+        Ok(data)
     }
 
     pub(crate) fn embed_texts(&self, texts: &[String]) -> IntelResult<Vec<pgvector::Vector>> {

@@ -27,4 +27,8 @@ export RP_PG_DSN="postgres://postgres:pgselftest@127.0.0.1:5432/postgres"
 export RP_AGENT_BIN="${REPO}/target/debug/rp-agent"
 export RP_KC_BIN="${REPO}/target/debug/rp-kc"
 
+# 宿主优先嵌入（系统软件包口径）：RIP_EMBED_HOST=1 时 embed worker 经宿主
+# python3（onnxruntime 系统包）直跑容器同款 embed_tools.py 入口，跳过容器派发
+# （镜像缺席/PyPI 离线场景；backend 由 worker 自报 onnx:bge-small-zh-v1.5）。
+export RIP_EMBED_HOST=1
 exec "${REPO}/target/debug/rp-mcp"

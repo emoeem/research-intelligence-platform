@@ -849,3 +849,19 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
   truth); running process unblocked with a mirrored caller row. rip-pg17
   knowledge PG rebuilt per recipe (password=pgselftest matches connector DSN).
   Report: docs/phase-pb14/ZCODE-MCP-SURFACE-2026-11-28.md.
+- Host-first embed face (2026-11-29): podman cleanup (ubuntu/kali containers +
+  16 unused anonymous volumes + 2 unused images) accidentally removed the
+  rip-embed/webresearch/nuclei images via `builder prune -af` (podman 6.2
+  caveat: builder prune -a drops images referenced only by pruned build
+  containers). Per the system-package directive, the embed face went
+  host-first instead of rebuilding: `RIP_EMBED_HOST=1` (exported in
+  rp_mcp_launch.sh) makes EmbedWorkerProvider spawn system python3 running
+  the container's own `embed_tools.py embed` entry (D-TC-03 frame, output
+  shape identical to the container). Verified: embed-cards embedded 1 card
+  with real bge 512-d vectors (system onnxruntime 1.29.0), vector search
+  hit 0.6775, hybrid RRF hit, semantic-scan clean. rip-tool-webresearch
+  image rebuilt (digest f518d100, manifest json/yaml + README re-pinned).
+  The embed image rebuild stays blocked on PyPI unreachability (onnxruntime
+  1.32.0 "from versions: none"); host face covers vector/hybrid/semantic
+  faces until network returns. rip-nuclei rebuild = re-pull base + build.
+  Gates: workspace 206/1491/0 + clippy clean + fmt ok.
