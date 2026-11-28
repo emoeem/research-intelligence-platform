@@ -13,7 +13,7 @@ export RP_MCP_TOKEN="$(cat "${REPO}/.rp-mcp-token")"
 # 数据面（caller/api_key 注册库 = rp-admin 自动迁移至 026 的专用库；
 # 生产 platform.db 零写——rp-mcp 两库只读打开）。
 export RP_DB_PATH="${REPO}/rip-data/caller-registry.db"
-export RP_RUN_DB="${REPO}/rip-data/tool-runs.db"
+export RP_RUN_DB="${REPO}/rip-data/caller-registry.db"
 export RP_MIGRATIONS_DIR="${REPO}/migrations"
 export RP_MANIFEST_DIRS="${REPO}/manifests/tools,${REPO}/containerfiles/rip-tool-webresearch,${REPO}/containerfiles/rip-tool-coreutils"
 export RP_ARTIFACTS_DIR="${REPO}/rip-data/artifacts"

@@ -837,3 +837,15 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
   strings eat \" escapes (line bodies via variables), RP_MANIFEST_DIRS must
   include every manifest a subtask planner resolves, stale port squatters
   break ready checks (unique ports per run).
+- ZCode registered-MCP client acceptance (2026-11-28): the `rp` connector in
+  ~/.zcode/cli/config.json (apps/server/rp_mcp_launch.sh) drove end-to-end from
+  a live ZCode session: registry 30 tools, run_tool python worker SUCCEEDED
+  (rn-d62cb9a5, evidence+artifact), knowledge submit/detail/queue/reject/
+  contribute/search-after-approve, ingestion submit/status/candidate with
+  bounded evidence, collab claim-CAS/complete/send/fetch, run_subtask full
+  chain SUCCEEDED (arn-32038110). Deployment defect fixed: collab caller
+  validation used RP_RUN_DB while the caller registry lives in RP_DB_PATH —
+  launcher now unifies RP_RUN_DB=caller-registry.db (single caller source of
+  truth); running process unblocked with a mirrored caller row. rip-pg17
+  knowledge PG rebuilt per recipe (password=pgselftest matches connector DSN).
+  Report: docs/phase-pb14/ZCODE-MCP-SURFACE-2026-11-28.md.
