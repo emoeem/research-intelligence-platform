@@ -2453,7 +2453,36 @@ impl Planner for KeywordSearchPlanner {
                 if reference.tool_id() == "rip.kb.unified_search" {
                     json!({"query": keyword})
                 } else {
-                    json!({"keyword": keyword})
+                    // PB-014 面：L2 brief 摘要自 PB-006 批起携带 "输入必填: k1, k2"
+                    // 段（registry 候选并入 input_schema.required）。按 required
+                    // 键构造 input：首键填推导关键词，已知词表键填缺省，其余
+                    // 留空串（D-TC-05 如实拒绝，不伪造）。无 brief/无 required
+                    // 段回退 {"keyword": …}（P7-2 既有行为）。
+                    let required: Vec<String> = ctx
+                        .context
+                        .layers
+                        .l2
+                        .tool_briefs
+                        .iter()
+                        .find(|b| b.tool_id == reference.tool_id())
+                        .map(|b| parse_required_keys(&b.summary))
+                        .unwrap_or_default();
+                    if required.is_empty() {
+                        json!({"keyword": keyword})
+                    } else {
+                        let mut obj = serde_json::Map::new();
+                        for key in required.iter() {
+                            let value = match key.as_str() {
+                                // 已知词表键填缺省；关键词承载键填推导词；
+                                // 其余留空串（D-TC-05 如实拒绝，不伪造）。
+                                "surface" => json!("cli"),
+                                "q" | "query" | "keyword" => json!(keyword),
+                                _ => json!(""),
+                            };
+                            obj.insert(key.clone(), value);
+                        }
+                        Value::Object(obj)
+                    }
                 }
             }
         };
@@ -2483,6 +2512,22 @@ fn derive_keyword(goal: &str) -> String {
     });
     let raw = token.unwrap_or(goal);
     raw.chars().take(100).collect()
+}
+
+/// 从 L2 brief 摘要提取 "输入必填: k1, k2" 键名列表（PB-006 批 registry
+/// 候选并入 input_schema.required；无该段返回空表 = 规划器回退 P7-2 行为）。
+fn parse_required_keys(summary: &str) -> Vec<String> {
+    summary
+        .lines()
+        .find(|l| l.starts_with("输入必填:"))
+        .map(|l| {
+            l.trim_start_matches("输入必填:")
+                .split(',')
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

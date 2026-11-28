@@ -812,3 +812,28 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
   (`rp-tool register --manifest manifests/tools/rip.kb.rtis.json --db <clone>`)
   with lifecycle ENABLED (discover() filters source_system='tool-registry' +
   catalog_visible requires ENABLED/ACTIVE); run db = disposable clone.
+- MCP full-surface acceptance closed (2026-11-28): every one of the 20
+  capability tools plus resources/list+read and prompts/list driven through a
+  real rp-mcp binary over stdio against an isolated stack (fresh rip-pg17,
+  disposable caller main db, loopback HTTP target, podman-dispatched tool).
+  `apps/server/selftest_mcp_full_surface.sh` 32/32 PASS; workspace gates
+  206 suites / 1491 passed / 0 failed, clippy clean.
+  Defects fixed en route:
+  1. keyword planner (agent_loop.rs) was schema-blind: it only special-cased
+     rip.kb.unified_search, so capability tools with input_schema.required
+     (e.g. rip.kb.rtis q+surface) died at D-TC-05. The planner now parses the
+     "输入必填:" segment from the L2 brief summary (carried since the PB-006
+     candidate-summary fix) and fills required keys: q/query/keyword get the
+     derived keyword, surface gets its vocabulary default "cli", unknown keys
+     stay "" (D-TC-05 refuses honestly). run_subtask full chain now SUCCEEDS
+     with evidence固化.
+  2. rip.http.inspect output_schema content_type was `string` while proxy
+     reject pages (port_not_allowed 403) legitimately carry no Content-Type →
+     null failed validation. Manifest now types it ["string","null"] (json+yaml).
+  3. podman_host structured-output validation errors now embed an 800-char
+     instance excerpt (null-field定位曾盲跑三轮).
+  Operational lessons encoded in the script: rmcp dispatches tools/call
+  concurrently (race-sensitive pairs run in separate processes), printf format
+  strings eat \" escapes (line bodies via variables), RP_MANIFEST_DIRS must
+  include every manifest a subtask planner resolves, stale port squatters
+  break ready checks (unique ports per run).

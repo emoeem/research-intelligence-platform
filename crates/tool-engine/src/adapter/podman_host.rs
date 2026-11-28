@@ -1082,14 +1082,23 @@ pub fn execute_container_via_engine(call: ContainerCall<'_>) -> Result<DriveOutc
                 .schemas(&row.tool_id, Some(&row.tool_version))?;
             if let Err(e) = tool_registry::jsonschema_lite::validate_instance(&output_schema, &data)
             {
+                // 实例摘录随错误透出（PB-014 面实录：null 字段定位盲跑三轮）；
+                // 截 800 字符防刷屏，detail_ref 仍为 None（原样保留）。
+                let instance_excerpt = serde_json::to_string(&data)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(800)
+                    .collect::<String>();
                 (
                     ToolRunStatus::Failed,
                     None,
-                    Some(format!("结构化结果校验失败：{e}")),
+                    Some(format!("结构化结果校验失败：{e}；instance={instance_excerpt}")),
                     Some(EnvelopeError {
                         category: "EXECUTION".to_string(),
                         code: json!(-32006),
-                        message: format!("structured result failed output_schema: {e}"),
+                        message: format!(
+                            "structured result failed output_schema: {e}; instance={instance_excerpt}"
+                        ),
                         retryable: false,
                         detail_ref: None,
                     }),

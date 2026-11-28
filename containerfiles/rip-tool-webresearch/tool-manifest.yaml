@@ -78,7 +78,8 @@ output_schema:
     body_cap_bytes:
       type: "integer"
     content_type:
-      type: "string"
+      type: ["string", "null"]
+      description: "响应 Content-Type；代理/拒绝页可能缺失（null 如实保留，PB-014 面实录 port_not_allowed 403 无 Content-Type）"
     header_count:
       type: "integer"
     out_files:

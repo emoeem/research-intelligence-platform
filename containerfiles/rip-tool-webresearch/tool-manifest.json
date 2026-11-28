@@ -29,7 +29,9 @@
   },
   "input_schema": {
     "type": "object",
-    "required": ["url"],
+    "required": [
+      "url"
+    ],
     "additionalProperties": false,
     "properties": {
       "url": {
@@ -38,7 +40,10 @@
       },
       "method": {
         "type": "string",
-        "enum": ["GET", "HEAD"],
+        "enum": [
+          "GET",
+          "HEAD"
+        ],
         "default": "GET",
         "description": "T1 只读面收敛为 GET/HEAD；§9.1 草案的 POST 属演示枚举（应改 T2 + authorization_ref），本登记拒绝"
       },
@@ -61,7 +66,10 @@
   },
   "output_schema": {
     "type": "object",
-    "required": ["status_code", "final_url"],
+    "required": [
+      "status_code",
+      "final_url"
+    ],
     "properties": {
       "status_code": {
         "type": "integer"
@@ -99,7 +107,11 @@
         "type": "integer"
       },
       "content_type": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "响应 Content-Type；代理/拒绝页可能缺失（null 如实保留，PB-014 面实录 port_not_allowed 403 无 Content-Type）"
       },
       "header_count": {
         "type": "integer"
@@ -123,7 +135,10 @@
   "network": {
     "mode": "egress_allowlist",
     "egress": {
-      "ports": [80, 443],
+      "ports": [
+        80,
+        443
+      ],
       "domains": [],
       "note": "目标 URL host 由 Adapter 在派发时从 input.url 派生临时 allowlist（P3-2 egress_proxy 实测冻结），运行结束失效；§9.1 的 Policy Resolver 职责按此最小化"
     }
@@ -162,7 +177,13 @@
   "context": {
     "summary": "Web Research 首工具：HTTP 请求与响应检查",
     "docs": "docs/phase3/PHASE3-DESIGN.md",
-    "tags": ["http", "web", "recon", "web_http", "podman_host"]
+    "tags": [
+      "http",
+      "web",
+      "recon",
+      "web_http",
+      "podman_host"
+    ]
   },
   "examples": [
     {
