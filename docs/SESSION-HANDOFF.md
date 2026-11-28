@@ -793,3 +793,22 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
   Browser visual+axe, Python worker, SQLite perf smoke, security gate).
   Working tree is now clean except intentionally-local frozen paths
   (test-results/, scripts/security-intel/data/, download_trickest_cve_pages.sh).
+- PB-006 live Provider E2E closed (2026-11-28, later same day): credentials live
+  in `rip-data/dev/rip-llm.env` (600, gitignored); readiness READY; live
+  `rp-agent run agent-live-probe --planner llm` against DeepSeek SUCCEEDED
+  (`arn-d7cb6d59cfddf0765d01fd03`, disposable DB clone
+  `/tmp/pb006-live.db`, evidence-driven finish citing kb:12499/kb:16/kb:17).
+  Two integration defects fixed (workspace 206/1491/0 + clippy green):
+  1. `agent-engine/llm_planner.rs`: L2 brief "current" sentinel (registry
+     candidates carry ref_version=None, assemble fills "current") never matched
+     version-pinned capability refs, so any pinned `--planner llm` run died with
+     "no capability-bound tools"; sentinel now accepted per the function's own
+     doc semantics (pinned ref stays authoritative).
+  2. `context-broker/sources/registry.rs`: tool candidates now embed
+     input required-keys and output keys (输入必填/输出) in the candidate
+     summary, the planner's only input-schema channel; previously the model
+     blind-filled `input` and the step died at D-TC-05 schema validation.
+  Drill setup facts: capability binding needs the tool registered in the RUN db
+  (`rp-tool register --manifest manifests/tools/rip.kb.rtis.json --db <clone>`)
+  with lifecycle ENABLED (discover() filters source_system='tool-registry' +
+  catalog_visible requires ENABLED/ACTIVE); run db = disposable clone.

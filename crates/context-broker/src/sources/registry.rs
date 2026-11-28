@@ -662,12 +662,37 @@ impl ContextSource for RegistrySource {
             .take(limit)
             .map(|s| {
                 let meta = self.index.get(&s.tool_id);
+                let mut summary = meta.map(|m| m.description.clone()).unwrap_or_default();
+                // PB-006 live 实调实录：LLM 规划器的 allowed_tools[].summary 是
+                // 模型获得输入键清单的唯一来源；缺 required 键段时模型只能盲填
+                // input（D-TC-05 "surface is required" 失败链）。把
+                // input_schema.required 与输出顶层键并入候选摘要。
+                if let Ok((input, output)) = self.registry.schemas(&s.tool_id, None) {
+                    let required: Vec<String> = input["required"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !required.is_empty() {
+                        summary.push_str(&format!("\n输入必填: {}", required.join(", ")));
+                    }
+                    let out_keys: Vec<String> = output["properties"]
+                        .as_object()
+                        .map(|o| o.keys().cloned().collect())
+                        .unwrap_or_default();
+                    if !out_keys.is_empty() {
+                        summary.push_str(&format!("\n输出: {}", out_keys.join(", ")));
+                    }
+                }
                 Candidate {
                     item_id: s.tool_id.clone(),
                     kind: ContextItemKind::Tool,
                     layer: ContextLayer::L2,
                     title: s.name.clone(),
-                    summary: meta.map(|m| m.description.clone()).unwrap_or_default(),
+                    summary,
                     family: meta.map(|m| m.family.clone()),
                     governance: None,
                     quality_grade: None,
