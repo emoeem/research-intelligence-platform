@@ -784,3 +784,12 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
     (scripts/security-intel/data/, download_trickest_cve_pages.sh,
     test-results/) remain untouched; production fingerprints unchanged
     (platform-search 2da952ca…, dev-p6 0c1091dd…).
+- Register closure batch pushed to origin/main 2026-11-28: `cb01756c`
+  (102 files, +13899/-216) then CI fix `3f3e8b4e` (host real smoke gained a
+  host-tool presence skip guard; GitHub runners lack poppler/LibreOffice/
+  Tesseract; local host-first acceptance unchanged and proven 41/41).
+  Final CI run `46145751002` = 8/8 jobs success (Rust workspace tests+clippy,
+  PG migrations+Phase7 integration, REST/MCP parity, Web build+vitest,
+  Browser visual+axe, Python worker, SQLite perf smoke, security gate).
+  Working tree is now clean except intentionally-local frozen paths
+  (test-results/, scripts/security-intel/data/, download_trickest_cve_pages.sh).
