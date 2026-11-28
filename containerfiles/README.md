@@ -44,7 +44,7 @@
 | 镜像 | digest（podman inspect 实测） | 构建日期 | 批次 |
 |---|---|---|---|
 | `localhost/rip-tool-base:smoke` | `sha256:1dbc67084d5c1a1f6c31720752e64730da3524a83b5ba3efba5dadb9589cbe60` | 2026-11-11 重建（P2-5 首建；2026-11-10 夜间外部清理致三族镜像丢失，按 §31 行流程重取同步，原值 84877bf6 见 git 历史） | P2-5 / P5-10 重建 |
-| `localhost/rip-tool-webresearch:latest` | `sha256:085b4ef304e990be18d8f6aa917ec0c04c33223486d2f971544493176e288c58` | 2026-11-11 重建（同上事件；原值 bf910119 见 git 历史） | P3-1 / P5-10 重建 |
+| `localhost/rip-tool-webresearch:latest` | `sha256:247bf7b9695dd08d26a4101aa161d2e4f410f5dcf685bd4b387433fb6a487f9d` | 2026-11-11 重建（同上事件；原值 bf910119 见 git 历史） | P3-1 / P5-10 重建 |
 | `localhost/rip-tool-coreutils:latest` | `sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf` | 2026-11-11 重建（同上事件；原值 c90631b9 见 git 历史） | P3-1 / P5-10 重建 |
 | `localhost/rip-tool-source:latest` | `sha256:8251ba32e6ae4d107190f2b2279ae3774facdc8e074ae000266be3aa1fd0ea29` | 2026-11-14 建成（基础镜像 digest 同 coreutils 行，受控拉取后离线构建；distrobox 侧经 distrobox-host-exec shim 调宿主 podman 6.2.0 构建） | 收尾武器库批 |
 | `localhost/rip-parser:latest` | `sha256:9a59eef52bf80aeb2562d9ca32cada455946c775fe92a0b0fb044a527dd8bf7a` | 2026-11-15 建成（RIP3 P2-1 解析族：基座 python:3.12-slim@sha256:4840d514… 同各族 + torch 2.6.0+cpu/torchvision 0.21.0+cpu 钉版（torchvision 无上界约束曾连带 torch 升到 pypi 全量轮 2.15.0，首次构建实录）+ docling==2.150.1/pymupdf==1.28.2/jsonschema==4.26.0 + tesseract 5.5.0 eng/chi_sim + docling 模型 docling-tools models download 烘焙 /opt/docling-artifacts（2.150 起命令形变更实录）；构建期受控拉取 pypi/pytorch-cpu/debian/hf-mirror 全 200 实测，运行期 network=none；全格式冒烟 pdf/docx/pptx/xlsx/html/epub/md/txt/ocr/zip 正负例过，镜像 3.42 GB） | RIP3 P2-1 |

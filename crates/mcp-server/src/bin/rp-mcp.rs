@@ -174,7 +174,14 @@ fn main() {
                 migrations_dir,
                 manifest_dirs,
                 artifacts_dir,
-                workspaces_root: PathBuf::from("rip-data/workspaces"),
+                // PB-014 a 面实录：相对 workspaces_root 进 podman 卷名
+                // （"names must match [a-zA-Z0-9]..."）必炸；env 覆盖与
+                // RP_DOC_INPUT_ROOT 同口径，绝对化由调用面负责。
+                workspaces_root: std::env::var("RP_WORKSPACES_ROOT")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("rip-data/workspaces")),
                 runtime_node_id: std::env::var("RP_RUNTIME_NODE_ID")
                     .ok()
                     .filter(|s| !s.trim().is_empty())

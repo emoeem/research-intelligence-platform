@@ -185,11 +185,14 @@ def _finish(request_url, method, final_url, status_code, reason, redirects,
     import hashlib
 
     effective_save = bool(save_body) and method == "GET"
-    os.makedirs("/task/out", exist_ok=True)
+    # 输出根可由 RIP_TASK_OUT 覆盖（宿主优先执行面：容器缺省 /task/out 不变，
+    # Adapter 不注入该 env；宿主跑本体时指到可写目录即零容器化执行）。
+    task_out = os.environ.get("RIP_TASK_OUT") or "/task/out"
+    os.makedirs(task_out, exist_ok=True)
     body_artifact_id = None
     out_files = ["result.json"]
     if effective_save:
-        body_path = "/task/out/body.bin"
+        body_path = os.path.join(task_out, "body.bin")
         with open(body_path, "wb") as fh:
             fh.write(body)
         body_artifact_id = "body.bin"
@@ -220,7 +223,7 @@ def _finish(request_url, method, final_url, status_code, reason, redirects,
     }
     if body_artifact_id is not None:
         data["body_artifact_id"] = body_artifact_id
-    with open("/task/out/result.json", "w", encoding="utf-8") as fh:
+    with open(os.path.join(task_out, "result.json"), "w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, sort_keys=True)
     return data, 0
 

@@ -377,7 +377,7 @@ fn manifest_matches_contract_section_9_1_shape() {
     assert_eq!(manifest["runtime"]["type"], json!("podman_host"));
     let image = manifest["runtime"]["image"].as_str().unwrap();
     assert!(
-        image.ends_with("@sha256:085b4ef304e990be18d8f6aa917ec0c04c33223486d2f971544493176e288c58"),
+        image.ends_with("@sha256:247bf7b9695dd08d26a4101aa161d2e4f410f5dcf685bd4b387433fb6a487f9d"),
         "manifest image must be digest-pinned to the local build: {image}"
     );
     assert_eq!(

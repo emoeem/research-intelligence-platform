@@ -429,9 +429,7 @@ fn resolve_python_worker(
                     .as_object()
                     .map(|o| {
                         o.iter()
-                            .filter_map(|(k, val)| {
-                                val.as_str().map(|s| (k.clone(), s.to_string()))
-                            })
+                            .filter_map(|(k, val)| val.as_str().map(|s| (k.clone(), s.to_string())))
                             .collect()
                     })
                     .unwrap_or_default(),
