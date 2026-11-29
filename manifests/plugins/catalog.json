@@ -1,8 +1,23 @@
 {
   "schema_version": "1",
-  "generated_at_unix": 1795972177,
+  "generated_at_unix": 1795975024,
   "default_trust": "official",
   "entries": [
+    {
+      "plugin_id": "knowledge.attack-stix",
+      "version": "0.1.1",
+      "name": "MITRE ATT&CK 技术目录",
+      "kind": "knowledge",
+      "description": "MITRE ATT&CK Enterprise 技术目录（STIX bundle）：按 Technique ID 摄取攻击技术名称/官方描述/kill chain 阶段/平台等目录事实，不摄取任何可执行内容，不推断适用性。",
+      "license": "MITRE-ATTACK-License",
+      "source_type": "local_dir",
+      "source_ref": "target/attack-stix-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.attack-stix.json"
+    },
     {
       "plugin_id": "knowledge.awesome-hacking",
       "version": "0.1.0",
@@ -34,6 +49,21 @@
       "manifest_path": "target/catalog-staging/knowledge.cisa-kev.json"
     },
     {
+      "plugin_id": "knowledge.cve-v5",
+      "version": "0.1.0",
+      "name": "CVE List V5 官方记录",
+      "kind": "knowledge",
+      "description": "CVE Project cvelistV5 官方 CVE 记录（2025-2026 年度窗口）：按 CVE ID 摄取官方描述/受影响产品/引用计数等目录事实，state 逐字保留；CVSS 分数与 PoC 状态不在此源断言（由 KEV/PoCIndex 源承担），不摄取任何可执行内容。",
+      "license": "CVE-Terms-of-Use",
+      "source_type": "local_dir",
+      "source_ref": "target/cve-v5-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.cve-v5.json"
+    },
+    {
       "plugin_id": "knowledge.nuclei-templates",
       "version": "0.1.1",
       "name": "Nuclei 官方检测模板",
@@ -47,6 +77,21 @@
       "install_confirmation": "single",
       "auto_update_prompt": true,
       "manifest_path": "target/catalog-staging/knowledge.nuclei-templates.json"
+    },
+    {
+      "plugin_id": "knowledge.pat",
+      "version": "0.1.1",
+      "name": "PayloadsAllTheThings 方法文档",
+      "kind": "knowledge",
+      "description": "PayloadsAllTheThings 按漏洞类别的 Web 安全方法与测试文档；只摄取 Markdown 文档正文供审核后检索，不摄取图片/压缩包，不执行任何载荷。",
+      "license": "MIT",
+      "source_type": "local_dir",
+      "source_ref": "target/pat-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.pat.json"
     },
     {
       "plugin_id": "knowledge.pocindex-kev",
@@ -94,5 +139,5 @@
       "manifest_path": "target/catalog-staging/knowledge.tongui-course-notes.json"
     }
   ],
-  "content_sha256": "d48d38ad7f9e846fefb483cf5bf2085a1b69b2c0631b2e011ed14487bd179282"
+  "content_sha256": "1cf64336ae3f830ddfd9c419a70cb8da93946c70fcd8804b334446b7e1e42171"
 }

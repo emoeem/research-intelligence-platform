@@ -43,10 +43,12 @@ allowlist + budget 帽 + last_verified 探针，podman_host 派发）；naabu/dn
 | 检测/蓝队 | 0 | 完全空白（Sigma 引入后随批次补） |
 | 其他（报告/OPSEC/LLM 等） | 10 | n/a |
 
-知识源现状（KSE knowledge_source_entry，2026-11-30 实测）：cisa-kev 1805
-APPROVED、pocindex-kev 1296 APPROVED、nuclei-templates 14111（552 APPROVED /
-13559 DISCOVERED）、rtis-redteam 0（已注册未同步）、awesome-hacking 84、
-secskills 101、tongui 74。M10 台账 895 条全 PENDING（批 0 已接
+知识源现状（KSE knowledge_source_entry，2026-11-30 批 2 后实测）：cisa-kev
+1805 APPROVED、pocindex-kev 1296 APPROVED、nuclei-templates 14111（552
+APPROVED / 13559 DISCOVERED）、cve-v5 144,449 DISCOVERED（批 2）、attack-stix
+706 DISCOVERED（批 2）、pat 142 DISCOVERED（批 2）、rtis-redteam 0、
+awesome-hacking 84、secskills 101、tongui 74；插件 catalog 9 条（批 2 新增
+3 条目）。M10 台账 895 条全 PENDING（批 0 已接
 weapon/poc/poc_sensitive → curation overlay 权威通道）。
 
 ## 3. 知识源缺口矩阵（提案 9 源）
@@ -56,11 +58,11 @@ weapon/poc/poc_sensitive → curation overlay 权威通道）。
 | CISA KEV | 已存在 | knowledge.cisa-kev 0.1.2 |
 | Nuclei 模板 | 已存在 | 14111 条 + M10 审核路由 |
 | PoCIndex 元数据 | 已存在 | knowledge.pocindex-kev 0.1.0 |
-| CVE List V5 | 缺失（补全型） | KEV 子集之外的全量 CVE 事实；新 parser `cvelist_v5_json`（catalog_entry），首包近年窗口，回填另批 |
-| MITRE ATT&CK STIX | 缺失 | 新 kind `technique_stix`（EXTENDED_CONTENT_KINDS + KIND_PARSER 配对）；实体图 entity_type 无 technique 枚举，关系面需要时另批迁移 |
-| OWASP Cheat Sheets | 缺失 | CC-BY-SA-4.0，document_markdown 按篇切分 |
+| CVE List V5 | 已接入（批 2，DISCOVERED 待审核） | knowledge.cve-v5：2025+2026 窗口 144,449 条（release tag+commit+asset sha256 三重钉定）；新 parser `cvelist_v5_json`；2024 及更早回填另批 |
+| MITRE ATT&CK STIX | 已接入（批 2，DISCOVERED 待审核） | knowledge.attack-stix：706 active techniques（release v20.1 钉定）；parser `attack_stix_json` 复用 catalog_entry 免 schema 迁移；实体图 relation 另批 |
+| OWASP Cheat Sheets | 缺失 | CC-BY-SA-4.0，document_markdown 按篇切分（管线已由 PAT 子批打通） |
 | SecLists | 缺失（资源面） | 走 resource/wordlist 体系，不做知识卡 |
-| PayloadsAllTheThings | 缺失 | MIT，document_markdown 按漏洞章节切分 |
+| PayloadsAllTheThings | 已接入（批 2，DISCOVERED 待审核） | knowledge.pat：142 篇 markdown 方法文档（commit 钉定），document_markdown 按相对路径条目化 |
 | Sigma | 缓引 | DRL 1.1 许可审查前置 |
 | HackTricks | 缓引 | 混合许可/第三方材料审查前置 |
 | OSV / Atomic Red Team / MobSF / Semgrep / YARA / 取证类 | 排队 | P1，随批 1 结论定序 |

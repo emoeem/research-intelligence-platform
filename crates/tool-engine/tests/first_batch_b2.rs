@@ -298,6 +298,11 @@ fn b2_protected_scripts_untouched_by_tests() {
         "audit_poc_governance.py",
         // 2026-11-30 资产覆盖率缺口专项审计（只读；ASSET-COVERAGE-GAP-2026-11-30）。
         "audit_coverage_gaps.py",
+        // 2026-11-30 批 2 外部源钉定包 builder（ATT&CK STIX / CVE List V5 /
+        // PayloadsAllTheThings；只读上游 + 钉定元数据，不执行上游内容）。
+        "build_attack_stix_package.py",
+        "build_cve_v5_package.py",
+        "build_pat_package.py",
     ];
     for line in stdout.lines() {
         let code = line.chars().take(2).collect::<String>();

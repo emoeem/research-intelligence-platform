@@ -36,6 +36,11 @@ use std::path::Path;
 const NUCLEI_TEMPLATE_SOURCE_ROOT: &str = "/usr/share/nuclei-templates";
 const MAX_NUCLEI_TEMPLATE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_CISA_KEV_BYTES: u64 = 16 * 1024 * 1024;
+/// CVE List V5 合并包（builder 按年份窗口合并；1 GiB 硬帽，2025+2026
+/// 双年窗口实测 587 MiB）。
+const MAX_CVE_V5_BYTES: u64 = 1024 * 1024 * 1024;
+/// ATT&CK STIX bundle（enterprise-attack.json 全量；256 MiB 硬帽）。
+const MAX_ATTACK_STIX_BYTES: u64 = 256 * 1024 * 1024;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -74,10 +79,12 @@ pub const EXTENDED_CONTENT_KINDS: [&str; 4] = [
 ];
 
 /// parser 注册表键与内容类型的配对（validate rule 3 同款，双处防御）。
-pub const KIND_PARSER: [(&str, &str); 6] = [
+pub const KIND_PARSER: [(&str, &str); 8] = [
     ("catalog_entry", "markdown_links"),
     ("catalog_entry", "cisa_kev_json"),
     ("catalog_entry", "pocindex_kev_json"),
+    ("catalog_entry", "cvelist_v5_json"),
+    ("catalog_entry", "attack_stix_json"),
     ("document_markdown", "markdown_doc"),
     ("skill_candidate", "skill_frontmatter"),
     ("nuclei_template", "nuclei_yaml"),
@@ -801,6 +808,8 @@ pub fn parse_catalog_entry(
         "markdown_links" => parse_catalog_markdown_entries(cfg, package_dir, snap),
         "cisa_kev_json" => parse_cisa_kev_json(cfg, package_dir, snap),
         "pocindex_kev_json" => parse_pocindex_kev_json(cfg, package_dir, snap),
+        "cvelist_v5_json" => parse_cvelist_v5_json(cfg, package_dir, snap),
+        "attack_stix_json" => parse_attack_stix_json(cfg, package_dir, snap),
         other => Err(RuntimeError::new(
             "ingest_kind_parser_mismatch",
             format!("unsupported catalog_entry parser {other:?}"),
@@ -1172,6 +1181,438 @@ fn parse_cisa_kev_json(
             source_path: cfg.source_path.clone(),
             source_commit: Some(upstream_commit.to_string()),
         });
+    }
+    Ok((items, kp::FilterStats::default()))
+}
+
+/// 40 位上游 Git commit 钉（cisa/cvelist/attack 三 parser 共用门槛）。
+fn require_upstream_commit(cfg: &KindConfig, source: &str) -> Result<String, RuntimeError> {
+    cfg.source_commit
+        .as_deref()
+        .filter(|value| value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            RuntimeError::new(
+                "ingest_source_provenance_invalid",
+                format!("{source} parser requires a full 40-character upstream Git commit pin"),
+            )
+        })
+}
+
+/// CVE List V5 parser：官方 CVE 记录目录（合并文件由 builder 从钉定的
+/// CVEProject/cvelistV5 检出按年份窗口合并）。只取 CVE ID、官方描述、
+/// 受影响产品与引用计数等目录事实；state=PUBLISHED/REJECTED 保留原值，
+/// CVSS/PoC/可利用性明确 not assessed。
+fn parse_cvelist_v5_json(
+    cfg: &KindConfig,
+    package_dir: &Path,
+    snap: &SnapshotCtx,
+) -> Result<(Vec<ExtendedItem>, kp::FilterStats), RuntimeError> {
+    let root = package_dir.canonicalize().map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_open_failed",
+            format!("canonicalize package root: {e}"),
+        )
+    })?;
+    let candidate = package_dir.join(&cfg.source_path);
+    let path = candidate.canonicalize().map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_open_failed",
+            format!("resolve CVE V5 source {candidate:?}: {e}"),
+        )
+    })?;
+    if !path.starts_with(&root) {
+        return Err(RuntimeError::new(
+            "ingest_source_path_escape",
+            "CVE V5 source path resolves outside the pinned package",
+        ));
+    }
+    let size = std::fs::metadata(&path)
+        .map_err(|e| {
+            RuntimeError::new(
+                "ingest_source_read_failed",
+                format!("stat CVE V5 source: {e}"),
+            )
+        })?
+        .len();
+    if size == 0 || size > MAX_CVE_V5_BYTES {
+        return Err(RuntimeError::new(
+            "ingest_source_size_invalid",
+            format!("CVE V5 JSON size {size} is outside 1..={MAX_CVE_V5_BYTES} bytes"),
+        ));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_read_failed",
+            format!("read CVE V5 JSON: {e}"),
+        )
+    })?;
+    let feed: Value = serde_json::from_slice(&bytes).map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_parse_failed",
+            format!("parse CVE V5 JSON: {e}"),
+        )
+    })?;
+    require_upstream_commit(cfg, "CVE V5")?;
+    let data_version = feed
+        .get("dataVersion")
+        .and_then(Value::as_str)
+        .filter(|s| s.starts_with("5."))
+        .ok_or_else(|| {
+            RuntimeError::new(
+                "ingest_source_schema_invalid",
+                "CVE V5 dataVersion missing or not 5.x",
+            )
+        })?;
+    let records = feed
+        .get("cveRecords")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            RuntimeError::new(
+                "ingest_source_schema_invalid",
+                "CVE V5 cveRecords array missing",
+            )
+        })?;
+    let declared_count = feed.get("count").and_then(Value::as_u64).ok_or_else(|| {
+        RuntimeError::new(
+            "ingest_source_schema_invalid",
+            "CVE V5 count missing or invalid",
+        )
+    })?;
+    if declared_count != records.len() as u64 || records.is_empty() {
+        return Err(RuntimeError::new(
+            "ingest_source_count_mismatch",
+            format!(
+                "CVE V5 count={declared_count}, actual records={}",
+                records.len()
+            ),
+        ));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(records.len());
+    let mut items = Vec::with_capacity(records.len());
+    for record in records {
+        let metadata = record.get("cveMetadata").ok_or_else(|| {
+            RuntimeError::new(
+                "ingest_source_schema_invalid",
+                "CVE V5 record missing cveMetadata",
+            )
+        })?;
+        let cve_id = metadata
+            .get("cveId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| is_cve_identifier(s))
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    "ingest_source_schema_invalid",
+                    format!(
+                        "CVE V5 record cveId missing or invalid: {:?}",
+                        metadata.get("cveId")
+                    ),
+                )
+            })?;
+        if !seen.insert(cve_id.to_string()) {
+            return Err(RuntimeError::new(
+                "ingest_source_duplicate_key",
+                format!("CVE V5 duplicate record for {cve_id}"),
+            ));
+        }
+        let state = metadata
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("UNKNOWN");
+        let assigner = metadata
+            .get("assignerShortName")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let published = metadata
+            .get("datePublished")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let containers = record.get("containers").and_then(Value::as_object);
+        let (en_description, affected, reference_count) = containers
+            .map(|c| {
+                let cna = c.get("cna").cloned().unwrap_or(Value::Null);
+                let en_description = cna
+                    .get("descriptions")
+                    .and_then(Value::as_array)
+                    .and_then(|ds| {
+                        ds.iter()
+                            .find(|d| d.get("lang").and_then(Value::as_str) == Some("en"))
+                    })
+                    .and_then(|d| d.get("value"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_default();
+                let affected: Vec<String> = cna
+                    .get("affected")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|r| {
+                                let vendor = r.get("vendor").and_then(Value::as_str).unwrap_or("");
+                                let product =
+                                    r.get("product").and_then(Value::as_str).unwrap_or("");
+                                if product.is_empty() {
+                                    None
+                                } else if vendor.is_empty() {
+                                    Some(product.to_string())
+                                } else {
+                                    Some(format!("{vendor} {product}"))
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let reference_count = cna
+                    .get("references")
+                    .and_then(Value::as_array)
+                    .map(|rs| rs.len())
+                    .unwrap_or(0);
+                (en_description, affected, reference_count)
+            })
+            .unwrap_or_default();
+        let year = cve_id.split('-').nth(1).unwrap_or("");
+        let body = format!(
+            "CVE record (state {state}); affected products: {}; references: {reference_count}; CVSS: not asserted by this catalog projection; PoC status: not assessed",
+            if affected.is_empty() {
+                "not listed".to_string()
+            } else {
+                affected.join("; ")
+            }
+        );
+        items.push(with_snapshot(
+            ExtendedItem {
+                kind: "catalog_entry".to_string(),
+                item_key: cve_id.to_string(),
+                title: cve_id.to_string(),
+                description: if en_description.is_empty() {
+                    None
+                } else {
+                    Some(en_description)
+                },
+                body,
+                category_path: vec!["CVE".to_string(), year.to_string()],
+                canonical_url: Some(format!("https://www.cve.org/CVERecord?id={cve_id}")),
+                source_location: json!({"file": rel_to_package(package_dir, &path)}),
+                meta: Some(json!({
+                    "cve_record": {
+                        "state": state,
+                        "assigner": assigner,
+                        "date_published": published,
+                        "affected_products": affected,
+                        "reference_count": reference_count,
+                        "cvss_score": Value::Null,
+                        "poc_status": "not_assessed",
+                    },
+                    "data_version": data_version,
+                })),
+                license_status: String::new(),
+                rights_policy: String::new(),
+                source_type: String::new(),
+                source_url: String::new(),
+                source_path: String::new(),
+                source_commit: None,
+            },
+            cfg,
+            snap,
+        ));
+    }
+    Ok((items, kp::FilterStats::default()))
+}
+
+/// ATT&CK STIX parser：enterprise-attack.json bundle 的 attack-pattern 对象
+/// 按 Technique ID（Txxxx[.xxx]）建立目录条目；revoked/deprecated 排除；
+/// 只取官方名称/描述/kill chain 阶段/平台，不做任何推理或映射。
+fn parse_attack_stix_json(
+    cfg: &KindConfig,
+    package_dir: &Path,
+    snap: &SnapshotCtx,
+) -> Result<(Vec<ExtendedItem>, kp::FilterStats), RuntimeError> {
+    let root = package_dir.canonicalize().map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_open_failed",
+            format!("canonicalize package root: {e}"),
+        )
+    })?;
+    let candidate = package_dir.join(&cfg.source_path);
+    let path = candidate.canonicalize().map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_open_failed",
+            format!("resolve ATT&CK STIX source {candidate:?}: {e}"),
+        )
+    })?;
+    if !path.starts_with(&root) {
+        return Err(RuntimeError::new(
+            "ingest_source_path_escape",
+            "ATT&CK STIX source path resolves outside the pinned package",
+        ));
+    }
+    let size = std::fs::metadata(&path)
+        .map_err(|e| {
+            RuntimeError::new(
+                "ingest_source_read_failed",
+                format!("stat ATT&CK STIX source: {e}"),
+            )
+        })?
+        .len();
+    if size == 0 || size > MAX_ATTACK_STIX_BYTES {
+        return Err(RuntimeError::new(
+            "ingest_source_size_invalid",
+            format!("ATT&CK STIX JSON size {size} is outside 1..={MAX_ATTACK_STIX_BYTES} bytes"),
+        ));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_read_failed",
+            format!("read ATT&CK STIX JSON: {e}"),
+        )
+    })?;
+    let bundle: Value = serde_json::from_slice(&bytes).map_err(|e| {
+        RuntimeError::new(
+            "ingest_source_parse_failed",
+            format!("parse ATT&CK STIX JSON: {e}"),
+        )
+    })?;
+    require_upstream_commit(cfg, "ATT&CK STIX")?;
+    if bundle.get("type").and_then(Value::as_str) != Some("bundle") {
+        return Err(RuntimeError::new(
+            "ingest_source_schema_invalid",
+            "ATT&CK STIX source is not a STIX bundle",
+        ));
+    }
+    let objects = bundle
+        .get("objects")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            RuntimeError::new(
+                "ingest_source_schema_invalid",
+                "ATT&CK STIX bundle objects array missing",
+            )
+        })?;
+    let is_technique_id = |value: &str| -> bool {
+        match value.split_once('.') {
+            Some((base, sub)) => {
+                base.len() == 5
+                    && base.starts_with('T')
+                    && base[1..].bytes().all(|b| b.is_ascii_digit())
+                    && sub.len() == 3
+                    && sub.bytes().all(|b| b.is_ascii_digit())
+            }
+            None => {
+                value.len() == 5
+                    && value.starts_with('T')
+                    && value[1..].bytes().all(|b| b.is_ascii_digit())
+            }
+        }
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut items = Vec::new();
+    for obj in objects {
+        if obj.get("type").and_then(Value::as_str) != Some("attack-pattern") {
+            continue;
+        }
+        if obj.get("revoked").and_then(Value::as_bool) == Some(true)
+            || obj.get("x_mitre_deprecated").and_then(Value::as_bool) == Some(true)
+        {
+            continue;
+        }
+        let ext_id = obj
+            .get("external_references")
+            .and_then(Value::as_array)
+            .and_then(|rs| {
+                rs.iter()
+                    .find(|r| r.get("source_name").and_then(Value::as_str) == Some("mitre-attack"))
+            })
+            .and_then(|r| r.get("external_id"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| is_technique_id(s))
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    "ingest_source_schema_invalid",
+                    "ATT&CK attack-pattern missing a valid mitre-attack external_id",
+                )
+            })?;
+        if !seen.insert(ext_id.to_string()) {
+            return Err(RuntimeError::new(
+                "ingest_source_duplicate_key",
+                format!("ATT&CK duplicate technique external_id {ext_id}"),
+            ));
+        }
+        let name = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    "ingest_source_schema_invalid",
+                    format!("ATT&CK technique {ext_id} missing name"),
+                )
+            })?;
+        let description = obj.get("description").and_then(Value::as_str).unwrap_or("");
+        let domain = obj
+            .get("x_mitre_domains")
+            .and_then(Value::as_array)
+            .and_then(|ds| ds.first())
+            .and_then(Value::as_str)
+            .unwrap_or("enterprise-attack");
+        let phase = obj
+            .get("kill_chain_phases")
+            .and_then(Value::as_array)
+            .and_then(|ps| ps.first())
+            .and_then(|p| p.get("phase_name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let platforms: Vec<String> = obj
+            .get("x_mitre_platforms")
+            .and_then(Value::as_array)
+            .map(|ps| {
+                ps.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let url = match ext_id.split_once('.') {
+            Some((base, sub)) => format!("https://attack.mitre.org/techniques/{base}/{sub}/"),
+            None => format!("https://attack.mitre.org/techniques/{ext_id}/"),
+        };
+        items.push(with_snapshot(
+            ExtendedItem {
+                kind: "catalog_entry".to_string(),
+                item_key: ext_id.to_string(),
+                title: name.to_string(),
+                description: None,
+                body: description.to_string(),
+                category_path: vec!["ATT&CK".to_string(), domain.to_string()],
+                canonical_url: Some(url),
+                source_location: json!({"file": rel_to_package(package_dir, &path)}),
+                meta: Some(json!({
+                    "attack_technique": {
+                        "domain": domain,
+                        "kill_chain_phase": phase,
+                        "platforms": platforms,
+                        "has_detection_field": obj.get("x_mitre_detection").is_some(),
+                    }
+                })),
+                license_status: String::new(),
+                rights_policy: String::new(),
+                source_type: String::new(),
+                source_url: String::new(),
+                source_path: String::new(),
+                source_commit: None,
+            },
+            cfg,
+            snap,
+        ));
+    }
+    if items.is_empty() {
+        return Err(RuntimeError::new(
+            "ingest_source_schema_invalid",
+            "ATT&CK STIX bundle contains no non-revoked attack-pattern objects",
+        ));
     }
     Ok((items, kp::FilterStats::default()))
 }
@@ -3789,6 +4230,184 @@ http:
             serde_json::to_vec(&duplicate).unwrap(),
         )
         .unwrap();
+        assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cvelist_v5_parser_extracts_catalog_facts_and_rejects_drift() {
+        let dir = std::env::temp_dir().join(format!("cve-v5-parser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = |cve: &str, state: &str| {
+            json!({
+                "cveMetadata": {"cveId": cve, "state": state, "assignerShortName": "example",
+                                "datePublished": "2026-01-15T00:00:00.000Z"},
+                "containers": {"cna": {
+                    "descriptions": [{"lang": "en", "value": "Overflow in Example App."}],
+                    "affected": [{"vendor": "Example", "product": "App", "versions": [{"version": "1.0", "status": "affected"}]}],
+                    "references": [{"url": "https://example.org/advisory"}]
+                }}
+            })
+        };
+        let feed = json!({
+            "dataVersion": "5.1", "count": 2,
+            "cveRecords": [record("CVE-2026-1001", "PUBLISHED"), record("CVE-2026-1002", "REJECTED")]
+        });
+        std::fs::write(
+            dir.join("cve-records.json"),
+            serde_json::to_vec(&feed).unwrap(),
+        )
+        .unwrap();
+        let cfg = KindConfig {
+            source_path: "cve-records.json".to_string(),
+            parser: "cvelist_v5_json".to_string(),
+            license_policy: "metadata_only".to_string(),
+            max_entries: Some(10_000),
+            source_commit: Some("a".repeat(40)),
+        };
+        let snap = SnapshotCtx {
+            license_status: "CVE-Terms-of-Use".to_string(),
+            source_type: "local_dir".to_string(),
+            source_url: "target/cve-v5-package".to_string(),
+            source_commit: None,
+        };
+        let (items, stats) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].item_key, "CVE-2026-1001");
+        assert_eq!(items[0].title, "CVE-2026-1001");
+        assert_eq!(
+            items[0].description.as_deref(),
+            Some("Overflow in Example App.")
+        );
+        assert_eq!(items[0].category_path, vec!["CVE", "2026"]);
+        assert_eq!(
+            items[0].canonical_url.as_deref(),
+            Some("https://www.cve.org/CVERecord?id=CVE-2026-1001")
+        );
+        assert_eq!(
+            items[0].meta.as_ref().unwrap()["cve_record"]["state"],
+            "PUBLISHED"
+        );
+        assert_eq!(
+            items[0].meta.as_ref().unwrap()["cve_record"]["cvss_score"],
+            Value::Null
+        );
+        assert!(items[0].body.contains("PoC status: not assessed"));
+        assert_eq!(
+            items[1].meta.as_ref().unwrap()["cve_record"]["state"],
+            "REJECTED"
+        );
+        assert_eq!(stats, kp::FilterStats::default());
+
+        // count 漂移拒绝。
+        let drift = json!({"dataVersion": "5.1", "count": 3, "cveRecords": feed["cveRecords"]});
+        std::fs::write(
+            dir.join("cve-records.json"),
+            serde_json::to_vec(&drift).unwrap(),
+        )
+        .unwrap();
+        assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
+        // 非 5.x dataVersion 拒绝。
+        let bad_version =
+            json!({"dataVersion": "4.0", "count": 2, "cveRecords": feed["cveRecords"]});
+        std::fs::write(
+            dir.join("cve-records.json"),
+            serde_json::to_vec(&bad_version).unwrap(),
+        )
+        .unwrap();
+        assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
+        // 缺 commit 钉拒绝。
+        let mut no_pin = cfg.clone();
+        no_pin.source_commit = None;
+        std::fs::write(
+            dir.join("cve-records.json"),
+            serde_json::to_vec(&feed).unwrap(),
+        )
+        .unwrap();
+        assert!(parse_catalog_entry(&no_pin, &dir, &snap).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn attack_stix_parser_indexes_techniques_and_skips_revoked() {
+        let dir = std::env::temp_dir().join(format!("attack-stix-parser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let technique = |id: &str, name: &str, revoked: bool| {
+            json!({
+                "type": "attack-pattern", "id": format!("attack-pattern--{id}"),
+                "name": name, "revoked": revoked,
+                "description": "Adversary may do X via Y.",
+                "external_references": [
+                    {"source_name": "mitre-attack", "external_id": id, "url": "https://attack.mitre.org"},
+                    {"source_name": "capec", "external_id": "CAPEC-1"}
+                ],
+                "kill_chain_phases": [{"kill_chain_name": "mitre-enterprise", "phase_name": "privilege-escalation"}],
+                "x_mitre_domains": ["enterprise-attack"],
+                "x_mitre_platforms": ["Linux", "Windows"],
+                "x_mitre_deprecated": false
+            })
+        };
+        let bundle = json!({
+            "type": "bundle", "id": "bundle--fixture",
+            "objects": [
+                technique("T1548.002", "Bypass User Account Control", false),
+                technique("T9999", "Deprecated Technique", false),
+                {"type": "intrusion-set", "id": "intrusion-set--x", "name": "not a technique"},
+                technique("T1003", "OS Credential Dumping", true)
+            ]
+        });
+        std::fs::write(
+            dir.join("enterprise-attack.json"),
+            serde_json::to_vec(&bundle).unwrap(),
+        )
+        .unwrap();
+        let cfg = KindConfig {
+            source_path: "enterprise-attack.json".to_string(),
+            parser: "attack_stix_json".to_string(),
+            license_policy: "metadata_only".to_string(),
+            max_entries: Some(10_000),
+            source_commit: Some("b".repeat(40)),
+        };
+        let snap = SnapshotCtx {
+            license_status: "CC-BY-4.0".to_string(),
+            source_type: "local_dir".to_string(),
+            source_url: "target/attack-stix-package".to_string(),
+            source_commit: None,
+        };
+        let (items, stats) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
+        // T1548.002（子技术）+ T9999 收录；T1003 revoked 排除；非 attack-pattern 跳过。
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].item_key, "T1548.002");
+        assert_eq!(items[0].title, "Bypass User Account Control");
+        assert_eq!(
+            items[0].canonical_url.as_deref(),
+            Some("https://attack.mitre.org/techniques/T1548/002/")
+        );
+        assert_eq!(items[0].category_path, vec!["ATT&CK", "enterprise-attack"]);
+        assert_eq!(
+            items[0].meta.as_ref().unwrap()["attack_technique"]["kill_chain_phase"],
+            "privilege-escalation"
+        );
+        assert_eq!(
+            items[0].meta.as_ref().unwrap()["attack_technique"]["platforms"],
+            json!(["Linux", "Windows"])
+        );
+        assert!(items[0].body.contains("Adversary may do X"));
+        assert_eq!(items[1].item_key, "T9999");
+        assert_eq!(stats, kp::FilterStats::default());
+
+        // 空技术面拒绝（全 revoked 场景）。
+        let empty = json!({"type": "bundle", "objects": [technique("T1003", "Revoked", true)]});
+        std::fs::write(
+            dir.join("enterprise-attack.json"),
+            serde_json::to_vec(&empty).unwrap(),
+        )
+        .unwrap();
+        assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
+        // 非 bundle 拒绝。
+        std::fs::write(dir.join("enterprise-attack.json"), br#"{"type": "group"}"#).unwrap();
         assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

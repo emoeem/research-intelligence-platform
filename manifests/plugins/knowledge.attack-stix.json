@@ -1,0 +1,47 @@
+{
+  "schema_version": "1",
+  "id": "knowledge.attack-stix",
+  "name": "MITRE ATT&CK 技术目录",
+  "version": "0.1.1",
+  "kind": "knowledge",
+  "description": "MITRE ATT&CK Enterprise 技术目录（STIX bundle）：按 Technique ID 摄取攻击技术名称/官方描述/kill chain 阶段/平台等目录事实，不摄取任何可执行内容，不推断适用性。",
+  "authors": ["The MITRE Corporation"],
+  "homepage": "https://attack.mitre.org",
+  "license": "MITRE-ATTACK-License",
+  "source": {
+    "type": "local_dir",
+    "path": "target/attack-stix-package"
+  },
+  "compatibility": {"rip_core": ">=0.2.0, <1.0.0", "manifest_schema": ["1"]},
+  "context": {
+    "summary": "攻击技术知识源：Agent L2 命中后按需加载技术官方描述与缓解引用，实体关联（关系面）待后续批次。",
+    "docs": "docs/knowledge-governance/ASSET-COVERAGE-GAP-2026-11-30.md"
+  },
+  "capabilities": [
+    {
+      "id": "knowledge-source.attack-stix.techniques",
+      "type": "knowledge_source",
+      "entry": "README.md",
+      "summary": "enterprise-attack.json（release v20.1）active attack-pattern 706 条按 Technique ID 建立目录条目；revoked/deprecated 排除；kill chain 阶段与平台保留原值。",
+      "provides": {
+        "corpus_id": "attack-stix",
+        "content_kinds": ["catalog_entry"],
+        "index": {"fts": true, "vector": false},
+        "parse_pipeline": "tool.rip.doc.parse",
+        "kinds": {
+          "catalog_entry": {
+            "source_path": "enterprise-attack.json",
+            "parser": "attack_stix_json",
+            "license_policy": "metadata_only",
+            "max_entries": 2000,
+            "source_commit": "f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7",
+            "description": "STIX bundle attack-pattern：item_key=mitre-attack external_id（Txxxx[.xxx]），title=name，body=官方 description；CVSS/PoC 状态不在此源断言。"
+          }
+        }
+      }
+    }
+  ],
+  "permissions": {"data_access": "ingest_via_api"},
+  "data_retention": {"ingested_policy": "retain_with_provenance", "persistent": []},
+  "dependencies": []
+}

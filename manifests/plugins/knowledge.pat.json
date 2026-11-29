@@ -1,0 +1,47 @@
+{
+  "schema_version": "1",
+  "id": "knowledge.pat",
+  "name": "PayloadsAllTheThings 方法文档",
+  "version": "0.1.1",
+  "kind": "knowledge",
+  "description": "PayloadsAllTheThings 按漏洞类别的 Web 安全方法与测试文档；只摄取 Markdown 文档正文供审核后检索，不摄取图片/压缩包，不执行任何载荷。",
+  "authors": ["swisskyrepo contributors"],
+  "homepage": "https://github.com/swisskyrepo/PayloadsAllTheThings",
+  "license": "MIT",
+  "source": {
+    "type": "local_dir",
+    "path": "target/pat-package"
+  },
+  "compatibility": {"rip_core": ">=0.2.0, <1.0.0", "manifest_schema": ["1"]},
+  "context": {
+    "summary": "Web 安全方法文档知识源：Agent L2 命中后按需加载方法正文供人工复核，正文绝不作为可执行载荷处理。",
+    "docs": "docs/knowledge-governance/ASSET-COVERAGE-GAP-2026-11-30.md"
+  },
+  "capabilities": [
+    {
+      "id": "knowledge-source.pat.methods",
+      "type": "knowledge_source",
+      "entry": "README.md",
+      "summary": "按漏洞类别切分的 Web 安全方法文档（SQLi/XSS/SSRF/上传/反序列化等 142 篇）；document_markdown 按包内相对路径作条目键；正文为待审文档，从不作为可执行载荷处理。",
+      "provides": {
+        "corpus_id": "payloadsallthethings",
+        "content_kinds": ["document_markdown"],
+        "index": {"fts": true, "vector": false},
+        "parse_pipeline": "tool.rip.doc.parse",
+        "kinds": {
+          "document_markdown": {
+            "source_path": "docs",
+            "parser": "markdown_doc",
+            "license_policy": "metadata_only",
+            "max_entries": 2000,
+            "source_commit": "08ea40e77db3f42ef8f20c65196f3936a19b6c86",
+            "description": "Markdown 方法文档：frontmatter/H1 标题作条目名，正文入列供审核后进入统一检索；不含二进制与脚本文件。"
+          }
+        }
+      }
+    }
+  ],
+  "permissions": {"data_access": "ingest_via_api"},
+  "data_retention": {"ingested_policy": "retain_with_provenance", "persistent": []},
+  "dependencies": []
+}

@@ -290,13 +290,18 @@
     },
     {
       "source": "MITRE ATT&CK STIX",
-      "verdict": "缺失",
-      "evidence": "需新 kind technique_stix（EXTENDED_CONTENT_KINDS+KIND_PARSER）；实体图 entity_type 无 technique 枚举，本批不动"
+      "verdict": "已接入（批 2，DISCOVERED 待审核）",
+      "evidence": "knowledge.attack-stix 0.1.1：706 active techniques（release v20.1 钉定），catalog_entry parser attack_stix_json，复用免 schema 迁移"
     },
     {
       "source": "CVE List V5",
-      "verdict": "缺失（补全型）",
-      "evidence": "KEV/PoCIndex 只覆盖 KEV 子集；全量 CVE 事实需 catalog_entry parser cvelist_v5_json，首包限近年窗口"
+      "verdict": "已接入（批 2，DISCOVERED 待审核）",
+      "evidence": "knowledge.cve-v5 0.1.0：2025+2026 窗口 144,449 条（release tag+commit+asset sha256 三重钉定），catalog_entry parser cvelist_v5_json；2024 及更早回填为后续批"
+    },
+    {
+      "source": "PayloadsAllTheThings",
+      "verdict": "已接入（批 2，DISCOVERED 待审核）",
+      "evidence": "knowledge.pat 0.1.1：142 篇 markdown 方法文档（commit 钉定），document_markdown parser markdown_doc"
     },
     {
       "source": "OSV",
@@ -311,17 +316,12 @@
     {
       "source": "OWASP Cheat Sheets",
       "verdict": "缺失",
-      "evidence": "CC-BY-SA-4.0；document_markdown 按篇切分即可"
+      "evidence": "CC-BY-SA-4.0；document_markdown 按篇切分即可（管线已由 PAT 子批打通）"
     },
     {
       "source": "SecLists",
       "verdict": "缺失（资源面）",
       "evidence": "进 resource/wordlist 体系（resource 表 81 目录），不做知识卡"
-    },
-    {
-      "source": "PayloadsAllTheThings",
-      "verdict": "缺失",
-      "evidence": "MIT；document_markdown 按漏洞章节切分"
     },
     {
       "source": "Atomic Red Team",
@@ -340,6 +340,16 @@
     }
   ],
   "active_plugins": [
+    {
+      "plugin_id": "knowledge.attack-stix",
+      "version": "0.1.1",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 706,
+      "review_status": {
+        "DISCOVERED": 706
+      }
+    },
     {
       "plugin_id": "knowledge.awesome-hacking",
       "version": "0.1.3",
@@ -363,6 +373,16 @@
       }
     },
     {
+      "plugin_id": "knowledge.cve-v5",
+      "version": "0.1.0",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 144449,
+      "review_status": {
+        "DISCOVERED": 144449
+      }
+    },
+    {
       "plugin_id": "knowledge.nuclei-templates",
       "version": "0.1.1",
       "state": "ENABLED",
@@ -371,6 +391,16 @@
       "review_status": {
         "APPROVED": 552,
         "DISCOVERED": 13559
+      }
+    },
+    {
+      "plugin_id": "knowledge.pat",
+      "version": "0.1.1",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 142,
+      "review_status": {
+        "DISCOVERED": 142
       }
     },
     {

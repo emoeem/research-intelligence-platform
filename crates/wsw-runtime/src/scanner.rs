@@ -536,10 +536,19 @@ print(json.dumps({"error": "unsupported"})); sys.exit(3)
         assert_eq!(rtis["runtime"], "python_worker");
         assert_eq!(rtis["family"], "knowledge");
         assert_eq!(rtis["permission_level"], "T0");
-        // D8 plugin catalog 只读计数（2026-11-30 catalog 补登记 cisa-kev /
-        // pocindex-kev / nuclei-templates 后 3→6；计数随 catalog 演进）。
+        // D8 plugin catalog 只读计数（禁绝对数钉值：与 catalog.json 实际
+        // entries 数动态比对，catalog 演进不换测试）。
         let plugins = &projection["plugins"];
-        assert_eq!(plugins["catalog_entry_count"], 6);
+        let catalog: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("manifests/plugins/catalog.json"))
+                .expect("plugin catalog readable"),
+        )
+        .expect("plugin catalog valid json");
+        let catalog_entries = catalog["entries"].as_array().unwrap().len();
+        assert_eq!(
+            plugins["catalog_entry_count"], catalog_entries as u64,
+            "projection count tracks the published catalog"
+        );
         assert_eq!(plugins["source"], "manifests/plugins/catalog.json");
     }
 }

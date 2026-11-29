@@ -132,10 +132,12 @@ pub const EXTENDED_CONTENT_KINDS: [&str; 4] = [
 ];
 
 /// 每类新内容的必配内置解析器（per-kind parser 注册表键，一一对应）。
-pub const KIND_PARSER: [(&str, &str); 6] = [
+pub const KIND_PARSER: [(&str, &str); 8] = [
     ("catalog_entry", "markdown_links"),
     ("catalog_entry", "cisa_kev_json"),
     ("catalog_entry", "pocindex_kev_json"),
+    ("catalog_entry", "cvelist_v5_json"),
+    ("catalog_entry", "attack_stix_json"),
     ("document_markdown", "markdown_doc"),
     ("skill_candidate", "skill_frontmatter"),
     ("nuclei_template", "nuclei_yaml"),
