@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "generated_at_unix": 1794652237,
+  "generated_at_unix": 1795972177,
   "default_trust": "official",
   "entries": [
     {
@@ -16,7 +16,52 @@
       "trust_level": "official",
       "install_confirmation": "single",
       "auto_update_prompt": true,
-      "manifest_path": "manifests/plugins/knowledge.awesome-hacking.json"
+      "manifest_path": "target/catalog-staging/knowledge.awesome-hacking.json"
+    },
+    {
+      "plugin_id": "knowledge.cisa-kev",
+      "version": "0.1.2",
+      "name": "CISA KEV 官方漏洞目录",
+      "kind": "knowledge",
+      "description": "CISA 官方 Known Exploited Vulnerabilities 目录；只摄取 CVE 风险元数据，不摄取或执行 PoC。",
+      "license": "CC0-1.0",
+      "source_type": "local_dir",
+      "source_ref": "target/cisa-kev-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.cisa-kev.json"
+    },
+    {
+      "plugin_id": "knowledge.nuclei-templates",
+      "version": "0.1.1",
+      "name": "Nuclei 官方检测模板",
+      "kind": "knowledge",
+      "description": "ProjectDiscovery 官方 Nuclei 模板的结构化检测元数据与模板正文；仅静态解析，不执行模板。",
+      "license": "MIT",
+      "source_type": "local_dir",
+      "source_ref": "target/nuclei-metadata-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.nuclei-templates.json"
+    },
+    {
+      "plugin_id": "knowledge.pocindex-kev",
+      "version": "0.1.0",
+      "name": "PoC Index KEV CVSS/EPSS 情报",
+      "kind": "knowledge",
+      "description": "PoC Index 聚合的 CISA KEV CVE 风险元数据；包含 EPSS、CVSS 评估、公告链接与 Nuclei 元数据，不包含 PoC 正文。",
+      "license": "MIT",
+      "source_type": "local_dir",
+      "source_ref": "target/pocindex-kev-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.pocindex-kev.json"
     },
     {
       "plugin_id": "knowledge.secskills",
@@ -31,7 +76,7 @@
       "trust_level": "community",
       "install_confirmation": "confirm",
       "auto_update_prompt": false,
-      "manifest_path": "manifests/plugins/knowledge.secskills.json"
+      "manifest_path": "target/catalog-staging/knowledge.secskills.json"
     },
     {
       "plugin_id": "knowledge.tongui-course-notes",
@@ -46,8 +91,8 @@
       "trust_level": "official",
       "install_confirmation": "single",
       "auto_update_prompt": true,
-      "manifest_path": "manifests/plugins/knowledge.tongui-course-notes.json"
+      "manifest_path": "target/catalog-staging/knowledge.tongui-course-notes.json"
     }
   ],
-  "content_sha256": "b4f870f8d0b23b22931314a10dcdfb31d8561db046e3231645ae23692f41ef30"
+  "content_sha256": "d48d38ad7f9e846fefb483cf5bf2085a1b69b2c0631b2e011ed14487bd179282"
 }

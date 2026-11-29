@@ -216,7 +216,7 @@ fn vulnerability_apply_and_undo_round_trip() {
 }
 
 #[test]
-fn deferred_and_unwired_domains_stay_honest() {
+fn deferred_records_review_without_authoritative_change() {
     let Some(pool) = pool() else { return };
     let sfx = suffix();
     let mut conn = pool.get().unwrap();
@@ -281,45 +281,157 @@ fn deferred_and_unwired_domains_stay_honest() {
         .get("s");
     assert_eq!(status, "UNREVIEWED", "deferred leaves assessment untouched");
     drop(conn);
+}
 
-    // 未接线域（poc）：dry-run 明确报 ledger_only，apply 不做权威写入。
-    let batch_p = format!("batch-test-unwired-poc-{sfx}");
+/// poc 域权威路由（RTIS curation overlay）：APPROVED → entries[]（curated
+/// lane），REJECTED → excluded_knowledge_ids[]（candidate lane 排除），
+/// 缺行按失败计；undo 按 provenance 回退且不动既有 curation 条目。
+#[test]
+fn poc_apply_routes_to_rtis_overlay_and_undo() {
+    let Some(pool) = pool() else { return };
+    let sfx = suffix();
+    let tmp = std::env::temp_dir().join(format!("batch-review-poc-{sfx}"));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let corpus_path = tmp.join("knowledge.db");
+    let overlay_path = tmp.join("k_meta_overlay.json");
+
+    // RTIS 语料夹具：最小 poc 表（权威写只读 code/kind/category/tags）。
+    let conn = database::rusqlite::Connection::open(&corpus_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE poc (id INTEGER PRIMARY KEY, code TEXT NOT NULL, title TEXT NOT NULL,
+         kind TEXT, category TEXT, cve TEXT, component TEXT, versions TEXT, severity TEXT,
+         language TEXT, source TEXT, source_url TEXT, tags TEXT, verified INTEGER, updated_at TEXT);
+         INSERT INTO poc (id, code, title, kind, category, tags) VALUES
+           (101, 'code-alpha', 'poc 101', 'poc', 'info-leak', 'nacos, actuator'),
+           (102, 'code-beta', 'poc 102', 'script', 'auth-bypass', NULL);",
+    )
+    .unwrap();
+    drop(conn);
+    std::fs::write(
+        &overlay_path,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "schema_version": 1,
+            "entries": [
+                {"knowledge_id": 900001, "code": "pre-existing-curation-entry"}
+            ],
+            "relations": [],
+            "external_entities": [],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // env 指向夹具（测试内自清，线程=1 纪律下无跨测试漂移）。
+    std::env::set_var("RP_RTIS_DB", &corpus_path);
+    std::env::set_var("RP_SEARCH_CURATION_OVERLAY", &overlay_path);
+
+    let batch_id = format!("batch-test-poc-overlay-{sfx}");
     let mut conn = pool.get().unwrap();
     conn.execute(
         "INSERT INTO review_batch (batch_id, domain, source_file, source_sha256)
          VALUES ($1, 'poc', 'test-fixture.json', $2)",
-        &[&batch_p, &format!("{:0>64}", "0")],
+        &[&batch_id, &format!("{:0>64}", "0")],
     )
     .unwrap();
-    conn.execute(
-        "INSERT INTO review_batch_item (batch_id, candidate_id, priority_rank)
-         VALUES ($1, 'rtis:poc:999999', 0)",
-        &[&batch_p],
-    )
-    .unwrap();
+    for cid in ["rtis-poc-101", "rtis:poc:102", "rtis-poc-404"] {
+        conn.execute(
+            "INSERT INTO review_batch_item (batch_id, candidate_id, priority_rank)
+             VALUES ($1, $2, 0)",
+            &[&batch_id, &cid],
+        )
+        .unwrap();
+    }
     drop(conn);
     batch_review::decide(
         &pool,
-        &batch_p,
-        &Selector::AllPending,
+        &batch_id,
+        &Selector::Ids(vec!["rtis-poc-101".into()]),
         "APPROVED",
         "tester",
-        "test unwired domain",
+        "curate poc 101",
         true,
     )
     .unwrap();
-    let dry = batch_review::apply_batch(&pool, &batch_p, None, false).unwrap();
-    assert_eq!(dry["routed"], "ledger_only", "unwired routed: {dry}");
-    let applied = batch_review::apply_batch(&pool, &batch_p, None, true).unwrap();
-    assert_eq!(applied["mode"], "ledger_only", "unwired applied: {applied}");
-    let mut conn = pool.get().unwrap();
-    let n: i64 = conn
-        .query_one(
-            "SELECT count(*) AS n FROM review_batch_item
-             WHERE batch_id=$1 AND applied_at IS NOT NULL",
-            &[&batch_p],
-        )
-        .unwrap()
-        .get("n");
-    assert_eq!(n, 0, "unwired domain never marks applied");
+    batch_review::decide(
+        &pool,
+        &batch_id,
+        &Selector::Ids(vec!["rtis:poc:102".into()]),
+        "REJECTED",
+        "tester",
+        "reject poc 102",
+        true,
+    )
+    .unwrap();
+    batch_review::decide(
+        &pool,
+        &batch_id,
+        &Selector::Ids(vec!["rtis-poc-404".into()]),
+        "APPROVED",
+        "tester",
+        "missing row case",
+        true,
+    )
+    .unwrap();
+
+    let dry = batch_review::apply_batch(&pool, &batch_id, None, false).unwrap();
+    assert_eq!(dry["routed"], "rtis_overlay", "poc dry-run routed: {dry}");
+
+    let applied = batch_review::apply_batch(&pool, &batch_id, None, true).unwrap();
+    assert_eq!(applied["mode"], "rtis_overlay", "applied: {applied}");
+    assert_eq!(applied["succeeded"], 2, "applied: {applied}");
+    assert_eq!(applied["overlay_writes"], 2, "applied: {applied}");
+    assert_eq!(applied["failed"], 1, "applied: {applied}");
+    assert_eq!(
+        applied["failures"][0]["error"], "rtis poc row 404 not found in corpus db",
+        "failure shape: {applied}"
+    );
+
+    // 权威面断言：101 进 curated、102 进排除、既有 curation 条目不动。
+    let overlay: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&overlay_path).unwrap()).unwrap();
+    let entries = overlay["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "pre-existing entry kept: {overlay}");
+    let curated_101 = entries
+        .iter()
+        .find(|e| e["knowledge_id"].as_i64() == Some(101))
+        .expect("poc 101 curated");
+    assert_eq!(curated_101["code"], "code-alpha", "code from corpus row");
+    assert_eq!(
+        curated_101["rip_curation_provenance"]["batch_id"], batch_id,
+        "provenance recorded"
+    );
+    let excluded = overlay["excluded_knowledge_ids"].as_array().unwrap();
+    assert_eq!(excluded, &[serde_json::json!(102)], "poc 102 excluded");
+
+    // undo：本批 provenance 条目移除、排除撤销，既有 curation 条目不动。
+    let undone = batch_review::undo(
+        &pool,
+        &batch_id,
+        &["rtis-poc-101".to_string(), "rtis:poc:102".to_string()],
+        "tester",
+        true,
+    )
+    .unwrap();
+    assert_eq!(undone["authoritative_reverted"], 2, "undone: {undone}");
+    let overlay: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&overlay_path).unwrap()).unwrap();
+    assert_eq!(
+        overlay["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["knowledge_id"].as_i64())
+            .collect::<Vec<_>>(),
+        [Some(900001)],
+        "only pre-existing entry remains: {overlay}"
+    );
+    assert_eq!(
+        overlay["excluded_knowledge_ids"].as_array().unwrap(),
+        &Vec::<serde_json::Value>::new(),
+        "exclusion reverted"
+    );
+
+    std::env::remove_var("RP_RTIS_DB");
+    std::env::remove_var("RP_SEARCH_CURATION_OVERLAY");
+    let _ = std::fs::remove_dir_all(&tmp);
 }

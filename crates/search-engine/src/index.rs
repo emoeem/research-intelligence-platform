@@ -952,6 +952,15 @@ fn load_rtis_candidate_weapons(
                 .and_then(serde_json::Value::as_i64)
         })
         .collect();
+    // REJECTED 台账决策的排除面（batch_review apply 写入的可选键；
+    // 缺键 = 旧行为不变）。
+    let excluded_ids: std::collections::HashSet<i64> = overlay
+        .get("excluded_knowledge_ids")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_i64)
+        .collect();
 
     let rows = rtis.with_conn(|c| -> rusqlite::Result<Vec<RtisCandidateRow>> {
         let has_meta: bool = c.query_row(
@@ -997,7 +1006,7 @@ fn load_rtis_candidate_weapons(
             evidence_level,
             knowledge_lifecycle,
         } = row;
-        if curated_ids.contains(&id) {
+        if curated_ids.contains(&id) || excluded_ids.contains(&id) {
             continue;
         }
         let mut topics = parse_topics(tags.as_deref());
@@ -2027,6 +2036,66 @@ mod tests {
         assert!(candidate
             .poc_missing_evidence
             .contains(&"source_url_missing".to_string()));
+        std::fs::remove_file(overlay_path).unwrap();
+    }
+
+    /// REJECTED 台账决策的排除面：overlay `excluded_knowledge_ids[]` 中的
+    /// poc 不再进 candidate weapons lane（batch_review apply 写入；缺键 =
+    /// 行为不变）。
+    #[test]
+    fn excluded_knowledge_ids_leave_candidate_lane() {
+        use database::{DbPath, PoolConfig};
+        use std::time::Duration;
+        let (platform, catalog, index) = fixture_pools();
+        let rtis = Pool::open(PoolConfig {
+            path: DbPath::Memory,
+            readonly: false,
+            max_connections: 1,
+            busy_timeout: Duration::from_secs(1),
+        })
+        .unwrap();
+        rtis.with_conn(|c| {
+            c.execute_batch(
+                "CREATE TABLE poc (id INTEGER PRIMARY KEY, code TEXT NOT NULL, title TEXT NOT NULL,
+                kind TEXT, category TEXT, cve TEXT, component TEXT, severity TEXT, tags TEXT,
+                versions TEXT, language TEXT, source TEXT, source_url TEXT, verified INTEGER DEFAULT 0, updated_at TEXT);
+             INSERT INTO poc (id,code,title,kind,category,source) VALUES
+                (7, 'excluded-one', 'Excluded weapon candidate', 'poc', 'rce', 'self'),
+                (8, 'kept-one', 'Kept weapon candidate', 'poc', 'rce', 'self');",
+            )
+        })
+        .unwrap();
+        let overlay_path =
+            std::env::temp_dir().join(format!("rip-curation-excluded-{}.json", std::process::id()));
+        std::fs::write(
+            &overlay_path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "entries": [],
+                "excluded_knowledge_ids": [7],
+                "external_entities": [],
+                "relations": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let _report = SearchIndex::rebuild_with_rtis_curation(
+            &platform,
+            &catalog,
+            &rtis,
+            &overlay_path,
+            &index,
+        )
+        .unwrap();
+        let ids = doc_ids(&index);
+        assert!(
+            !ids.iter().any(|id| id.contains("rtis:weapon-candidate:7")),
+            "excluded id stays out of the candidate lane: {ids:?}"
+        );
+        assert!(
+            ids.iter().any(|id| id.contains("rtis:weapon-candidate:8")),
+            "unexcluded candidate stays in the lane: {ids:?}"
+        );
         std::fs::remove_file(overlay_path).unwrap();
     }
 

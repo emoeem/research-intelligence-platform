@@ -1,0 +1,416 @@
+{
+  "as_of": "2026-11-30",
+  "mode": "read-only",
+  "tool_capability_map": {
+    "rip_manifest_count": 32,
+    "rtis_registry_count": 20,
+    "proposed": {
+      "subfinder": {
+        "purpose": "被动子域名发现",
+        "verdict": "半接入（RTIS tools.json，待升格 rip.* Manifest）",
+        "manifest_tool_ids": []
+      },
+      "dnsx": {
+        "purpose": "DNS 解析",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "naabu": {
+        "purpose": "端口扫描",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "httpx": {
+        "purpose": "HTTP 探测",
+        "verdict": "半接入（RTIS tools.json，待升格 rip.* Manifest）",
+        "manifest_tool_ids": []
+      },
+      "katana": {
+        "purpose": "Web 爬取",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "nuclei": {
+        "purpose": "模板化漏扫",
+        "verdict": "已接入（rip.* Manifest + adapter）",
+        "manifest_tool_ids": [
+          "rip.security.nuclei"
+        ]
+      },
+      "interactsh": {
+        "purpose": "OAST",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "uncover": {
+        "purpose": "搜索引擎查询",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "notify": {
+        "purpose": "通知",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "amass": {
+        "purpose": "攻击面映射",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      },
+      "zap": {
+        "purpose": "Web 动态测试",
+        "verdict": "已接入（rip.* Manifest + adapter）",
+        "manifest_tool_ids": [
+          "rip.security.zap"
+        ]
+      },
+      "ffuf": {
+        "purpose": "Fuzzing",
+        "verdict": "半接入（RTIS tools.json，待升格 rip.* Manifest）",
+        "manifest_tool_ids": []
+      },
+      "sqlmap": {
+        "purpose": "SQL 注入",
+        "verdict": "半接入（RTIS tools.json，待升格 rip.* Manifest）",
+        "manifest_tool_ids": []
+      },
+      "trivy": {
+        "purpose": "供应链/容器扫描",
+        "verdict": "缺失（无 Manifest、无 registry 项）",
+        "manifest_tool_ids": []
+      }
+    },
+    "upgrade_lane": [
+      "nmap",
+      "nuclei",
+      "fscan",
+      "gogo",
+      "suo5",
+      "frpc",
+      "chisel",
+      "ffuf",
+      "sqlmap",
+      "hashcat",
+      "subfinder",
+      "pd-httpx",
+      "frida",
+      "jadx",
+      "node",
+      "python3",
+      "rtis_kb（node 桥）",
+      "rtis.py",
+      "knowledge.db",
+      "rtis_mcp.mjs"
+    ],
+    "note": "双口径（rip.* 32 vs RTIS 20）合并建议：RTIS CLI 逐个升格 rip.* Manifest 后退役 tools.json 独立口径，由检索投影统一承载"
+  },
+  "skill_domain_map": {
+    "total": 125,
+    "domains": {
+      "信息收集/资产发现": 14,
+      "内网/AD/Windows": 9,
+      "Linux 提权": 1,
+      "云安全": 3,
+      "移动安全": 9,
+      "代码审计/供应链": 1,
+      "取证/恶意软件": 1,
+      "密码与凭据": 1,
+      "隧道/代理/C2": 7,
+      "检测/蓝队": 0,
+      "Web/API 与通用挖掘": 69,
+      "其他": 10
+    },
+    "bucket_files": {
+      "信息收集/资产发现": [
+        "active-scan",
+        "asc-fast-hunt",
+        "asset-correlation",
+        "cn-fingerprint",
+        "fofa-recon",
+        "hunter-recon",
+        "nuclei-scan",
+        "passive-recon",
+        "quake-recon",
+        "recon-js-analysis",
+        "recon-pipeline",
+        "web-fingerprint",
+        "web2-recon",
+        "zoomeye-recon"
+      ],
+      "内网/AD/Windows": [
+        "ad-attacks",
+        "ad-credential-theft",
+        "exchange-attack",
+        "fscan-intranet",
+        "gogo-intranet",
+        "iot-snmp-pivot",
+        "lateral-movement",
+        "windows-privesc",
+        "windows-reverse-engineering"
+      ],
+      "Linux 提权": [
+        "linux-privesc"
+      ],
+      "云安全": [
+        "cloud-ak-sk",
+        "cloud-infra-supply-chain",
+        "docker-k8s"
+      ],
+      "移动安全": [
+        "android-security-audit",
+        "apk-reversing",
+        "miniprogram-api-test",
+        "miniprogram-cloud",
+        "miniprogram-official-account",
+        "miniprogram-recon",
+        "miniprogram-security",
+        "miniprogram-unpack",
+        "mobile-app-test"
+      ],
+      "代码审计/供应链": [
+        "source-code-audit"
+      ],
+      "取证/恶意软件": [
+        "evidence-hygiene"
+      ],
+      "密码与凭据": [
+        "credential-attack"
+      ],
+      "隧道/代理/C2": [
+        "c2-framework",
+        "chisel-tunnel",
+        "cn-proxy-pool",
+        "frp-tunnel",
+        "shell-handler",
+        "suo5-tunnel",
+        "vps-reverse-shell"
+      ],
+      "检测/蓝队": [],
+      "Web/API 与通用挖掘": [
+        "api-protocol-security",
+        "auth-access-control",
+        "bb-methodology",
+        "browser-automation",
+        "confluence-atlassian",
+        "deserialization-xxe",
+        "dir-bruteforce",
+        "edge-vpn-appliance",
+        "file-handling",
+        "framework-fastjson",
+        "framework-log4j2",
+        "framework-nacos",
+        "framework-shiro",
+        "framework-spring",
+        "framework-struts2",
+        "framework-thinkphp",
+        "framework-weblogic",
+        "hunt-api-misconfig",
+        "hunt-ato",
+        "hunt-business-logic",
+        "hunt-cache-poison",
+        "hunt-captcha-bypass",
+        "hunt-clickjacking",
+        "hunt-clueboard",
+        "hunt-cors",
+        "hunt-csrf",
+        "hunt-deserialization",
+        "hunt-dos",
+        "hunt-file-upload",
+        "hunt-fintech-graphql",
+        "hunt-forgot-password",
+        "hunt-graphql",
+        "hunt-host-header",
+        "hunt-http-smuggling",
+        "hunt-idor",
+        "hunt-jwt-crypto",
+        "hunt-ldap-xpath",
+        "hunt-llm",
+        "hunt-mfa-bypass",
+        "hunt-oauth",
+        "hunt-open-redirect",
+        "hunt-path-traversal",
+        "hunt-prototype-pollution",
+        "hunt-race-condition",
+        "hunt-rce",
+        "hunt-saml",
+        "hunt-shadow-api",
+        "hunt-sms-ratelimit",
+        "hunt-source-leak",
+        "hunt-spa-api",
+        "hunt-springboot",
+        "hunt-sqli",
+        "hunt-ssrf",
+        "hunt-ssti",
+        "hunt-subdomain-takeover",
+        "hunt-web-cache-deception",
+        "hunt-websocket",
+        "hunt-xss",
+        "hunt-xxe",
+        "injection-vulns",
+        "src-cn-logic-cases",
+        "src-hunter-full",
+        "src-submit-guide",
+        "ssrf-internal-network",
+        "unauth-exploit",
+        "unauth-path-key-hunt",
+        "waf-bypass-techniques",
+        "webshell-toolkit",
+        "xss-frontend-security"
+      ],
+      "其他": [
+        "ai-llm-agent-security",
+        "av-evasion",
+        "electron-client",
+        "kimi-webbridge",
+        "opsec-anti-trace",
+        "phishing-delivery",
+        "redteam-report-template",
+        "redteam-setup",
+        "report-writing",
+        "triage-validation"
+      ]
+    },
+    "note": "prefix table未命中兜底为 Web/API 或 其他（0 前缀常驻）"
+  },
+  "knowledge_source_matrix": [
+    {
+      "source": "CISA KEV",
+      "verdict": "已存在",
+      "evidence": "knowledge.cisa-kev 1805 条 APPROVED，KSE+检索投影+CVE 精确 lane"
+    },
+    {
+      "source": "PoCIndex 风险元数据",
+      "verdict": "已存在",
+      "evidence": "knowledge.pocindex-kev 1296 条 APPROVED"
+    },
+    {
+      "source": "Nuclei 模板",
+      "verdict": "已存在",
+      "evidence": "knowledge.nuclei-templates 14111 条（552 APPROVED），批次审核路由已接"
+    },
+    {
+      "source": "MITRE ATT&CK STIX",
+      "verdict": "缺失",
+      "evidence": "需新 kind technique_stix（EXTENDED_CONTENT_KINDS+KIND_PARSER）；实体图 entity_type 无 technique 枚举，本批不动"
+    },
+    {
+      "source": "CVE List V5",
+      "verdict": "缺失（补全型）",
+      "evidence": "KEV/PoCIndex 只覆盖 KEV 子集；全量 CVE 事实需 catalog_entry parser cvelist_v5_json，首包限近年窗口"
+    },
+    {
+      "source": "OSV",
+      "verdict": "缺失",
+      "evidence": "供应侧面与 cargo-deny 分工未定，排 P1"
+    },
+    {
+      "source": "Sigma",
+      "verdict": "缺失（许可待审）",
+      "evidence": "DRL 1.1 许可审查前置，缓引"
+    },
+    {
+      "source": "OWASP Cheat Sheets",
+      "verdict": "缺失",
+      "evidence": "CC-BY-SA-4.0；document_markdown 按篇切分即可"
+    },
+    {
+      "source": "SecLists",
+      "verdict": "缺失（资源面）",
+      "evidence": "进 resource/wordlist 体系（resource 表 81 目录），不做知识卡"
+    },
+    {
+      "source": "PayloadsAllTheThings",
+      "verdict": "缺失",
+      "evidence": "MIT；document_markdown 按漏洞章节切分"
+    },
+    {
+      "source": "Atomic Red Team",
+      "verdict": "缺失",
+      "evidence": "MIT；Test Case 型，排 P1"
+    },
+    {
+      "source": "HackTricks",
+      "verdict": "缺失（来源待审）",
+      "evidence": "混合许可/第三方材料，缓引"
+    },
+    {
+      "source": "OpenCTI / MISP",
+      "verdict": "不引入",
+      "evidence": "只借鉴模型；不部署第二平台"
+    }
+  ],
+  "active_plugins": [
+    {
+      "plugin_id": "knowledge.awesome-hacking",
+      "version": "0.1.3",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 84,
+      "review_status": {
+        "APPROVED": 6,
+        "DISCOVERED": 75,
+        "REJECTED": 3
+      }
+    },
+    {
+      "plugin_id": "knowledge.cisa-kev",
+      "version": "0.1.2",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 1805,
+      "review_status": {
+        "APPROVED": 1805
+      }
+    },
+    {
+      "plugin_id": "knowledge.nuclei-templates",
+      "version": "0.1.1",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 14111,
+      "review_status": {
+        "APPROVED": 552,
+        "DISCOVERED": 13559
+      }
+    },
+    {
+      "plugin_id": "knowledge.pocindex-kev",
+      "version": "0.1.0",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 1296,
+      "review_status": {
+        "APPROVED": 1296
+      }
+    },
+    {
+      "plugin_id": "knowledge.rtis-redteam",
+      "version": "0.2.0",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 0,
+      "review_status": {}
+    },
+    {
+      "plugin_id": "knowledge.secskills",
+      "version": "0.1.3",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 101,
+      "review_status": {
+        "DISCOVERED": 89,
+        "REJECTED": 12
+      }
+    },
+    {
+      "plugin_id": "knowledge.tongui-course-notes",
+      "version": "0.1.2",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 74,
+      "review_status": {
+        "DISCOVERED": 74
+      }
+    }
+  ]
+}

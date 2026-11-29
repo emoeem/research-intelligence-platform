@@ -296,6 +296,8 @@ fn b2_protected_scripts_untouched_by_tests() {
         // 2026-11-30 仓库搬家陈旧根路径修复（/home/emo/code/pensting →
         // /media/emo/code/pensting，alias 常量一处，行为零改动）。
         "audit_poc_governance.py",
+        // 2026-11-30 资产覆盖率缺口专项审计（只读；ASSET-COVERAGE-GAP-2026-11-30）。
+        "audit_coverage_gaps.py",
     ];
     for line in stdout.lines() {
         let code = line.chars().take(2).collect::<String>();

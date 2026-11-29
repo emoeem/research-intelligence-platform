@@ -4,7 +4,9 @@
 //! 三表（V0014）承载审核台账。`decide` / `undo` 追加决策日志；`apply` 按域
 //! 路由（skill_relation_* 更新 knowledge_relations；knowledge_ingestion 仅
 //! 更新提及候选状态；vulnerability 翻转 knowledge_entity_source_assessments
-//! 身份源评估（V0012）；weapon/poc/poc_sensitive 未接线明确保持 ledger_only）。
+//! 身份源评估（V0012）；weapon/poc/poc_sensitive 翻转 RTIS curation
+//! overlay：APPROVED 追加 entries[]（curated lane）、REJECTED 追加
+//! excluded_knowledge_ids[]（candidate lane 排除），undo 按 provenance 回退）。
 //! dry-run 是默认，`--apply` 显式提交。
 //! 红线：本模块不自动批准任何候选；不修改历史日志行（undo 是追加）。
 
@@ -666,6 +668,16 @@ pub fn undo(
             }
             authoritative_reverted += 1;
         }
+        if applied && matches!(domain.as_str(), "weapon" | "poc" | "poc_sensitive") {
+            // 回退 RTIS curation overlay：本批 provenance 的 entries[] 条目
+            // 移除；excluded_knowledge_ids[] 移除该 id（排除记录无逐条
+            // provenance，回退按 id 撤销，历史以台账日志为准）。
+            let Some(poc_id) = rtis_poc_id(candidate_id) else {
+                continue;
+            };
+            let reverted = undo_rtis_overlay_entry(&poc_id, batch_id)?;
+            authoritative_reverted += reverted;
+        }
         tx.execute(
             "UPDATE review_batch_item
              SET decision=$2, reviewer=$3,
@@ -699,6 +711,8 @@ pub fn undo(
 /// skill_relation_* 域：更新 knowledge_relations.review_status + 关系审核日志。
 /// vulnerability 域：翻转 knowledge_entity_source_assessments 身份源评估
 /// （cisa-kev / pocindex；检测模板源留给 nuclei 批次的 KSE 通道）。
+/// weapon/poc/poc_sensitive 域：翻转 RTIS curation overlay（权威落点，
+/// V0014 注释所称"RTIS k_meta"的 RIP 侧替身；B5 红线排除面内的合法写面）。
 /// 其余域：权威通道接线前明确 ledger_only，不做任何权威写入。
 pub fn apply_batch(
     pool: &PgPool,
@@ -755,6 +769,7 @@ pub fn apply_batch(
             "matched": items.len(),
             "routed": if domain.starts_with("skill_relation") { domain.clone() }
                 else if domain == "vulnerability" { "entity_source_assessments".to_string() }
+                else if matches!(domain.as_str(), "weapon" | "poc" | "poc_sensitive") { "rtis_overlay".to_string() }
                 else { "ledger_only".to_string() },
             "sample_candidate_ids": items.iter().take(20).map(|(_, c, _, _, _, _)| c.clone()).collect::<Vec<_>>(),
         }));
@@ -765,6 +780,13 @@ pub fn apply_batch(
         // 子进程不能在 PG 读事务内长跑：先释放事务再派发。
         tx.rollback()?;
         return apply_nuclei_kse(pool, batch_id, &items, apply);
+    }
+    if matches!(domain.as_str(), "weapon" | "poc" | "poc_sensitive") {
+        // RTIS 语料域权威通道：curation overlay（APPROVED → entries[]，
+        // REJECTED → excluded_knowledge_ids[]）。文件/SQLite 读不能持有
+        // PG 写事务：先释放再写（nuclei 同款顺序）。
+        tx.rollback()?;
+        return apply_rtis_overlay(pool, batch_id, &domain, &items);
     }
     if domain == "knowledge_ingestion" {
         let mut succeeded = 0usize;
@@ -1063,6 +1085,263 @@ pub fn apply_batch(
 
 /// apply 面条目载荷：(item_id, candidate_id, decision, reviewer, reason, payload)。
 type ApplyItem = (i64, String, String, Option<String>, Option<String>, Value);
+
+/// RTIS 语料域（weapon/poc/poc_sensitive）候选 id 双词形归一到 poc KB id：
+/// weapon/poc_sensitive 用 `rtis:poc:N`（与统一检索 identity.canonical_key
+/// 同形），poc 批次文件名用 `rtis-poc-N`。
+fn rtis_poc_id(candidate_id: &str) -> Option<i64> {
+    let rest = candidate_id
+        .strip_prefix("rtis:poc:")
+        .or_else(|| candidate_id.strip_prefix("rtis-poc-"))?;
+    rest.parse::<i64>().ok()
+}
+
+const RTIS_OVERLAY_DEFAULT: &str = "integrations/rtis/curation/k_meta_overlay.json";
+const RTIS_CORPUS_DEFAULT: &str = "integrations/rtis/knowledge.db";
+
+fn rtis_overlay_path() -> std::path::PathBuf {
+    std::env::var("RP_SEARCH_CURATION_OVERLAY")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from(RTIS_OVERLAY_DEFAULT))
+}
+
+fn rtis_corpus_path() -> std::path::PathBuf {
+    std::env::var("RP_RTIS_DB")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from(RTIS_CORPUS_DEFAULT))
+}
+
+/// overlay 原子写：同目录临时文件 + rename（半写不留痕）。updated_at 顺带
+/// 刷新；键序/schema 其余部分原样保留。
+fn write_rtis_overlay_atomic(path: &std::path::Path, overlay: &Value) -> IntelResult<()> {
+    let mut out = overlay.clone();
+    out["updated_at"] = json!(domain::time::now_iso());
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(&out)
+            .map_err(|e| IntelError::Invalid(format!("rtis overlay serialize failed: {e}")))?,
+    )
+    .map_err(|e| IntelError::Invalid(format!("rtis overlay tmp write failed: {e}")))?;
+    std::fs::rename(&tmp, path)
+        .map_err(|e| IntelError::Invalid(format!("rtis overlay atomic rename failed: {e}")))?;
+    Ok(())
+}
+
+/// weapon/poc/poc_sensitive 域权威路由：APPROVED 追加 curation overlay
+/// entries[]（curated lane，进统一检索投影，code 取自 RTIS poc 行——
+/// loader 校验 entry.code 与行一致）；REJECTED 追加 excluded_knowledge_ids[]
+/// （candidate weapons lane 排除）；DEFERRED 标 applied 权威侧不动。
+/// 调用方已 rollback PG 事务（文件/SQLite 读不持有 PG 写事务）。
+fn apply_rtis_overlay(
+    pool: &PgPool,
+    batch_id: &str,
+    domain: &str,
+    items: &[ApplyItem],
+) -> IntelResult<Value> {
+    let overlay_path = rtis_overlay_path();
+    let raw = std::fs::read_to_string(&overlay_path).map_err(|e| {
+        IntelError::Invalid(format!(
+            "rtis curation overlay {} unreadable: {e}",
+            overlay_path.display()
+        ))
+    })?;
+    let mut overlay: Value = serde_json::from_str(&raw)
+        .map_err(|e| IntelError::Invalid(format!("rtis curation overlay invalid JSON: {e}")))?;
+    if overlay.get("entries").and_then(Value::as_array).is_none() {
+        overlay["entries"] = json!([]);
+    }
+    if overlay
+        .get("excluded_knowledge_ids")
+        .and_then(Value::as_array)
+        .is_none()
+    {
+        overlay["excluded_knowledge_ids"] = json!([]);
+    }
+    let corpus = database::Pool::open(database::PoolConfig::readonly_file(rtis_corpus_path()))
+        .map_err(|e| IntelError::Invalid(format!("rtis corpus db unavailable: {e}")))?;
+
+    let mut succeeded = 0usize;
+    let mut overlay_writes = 0usize;
+    let mut failures: Vec<Value> = Vec::new();
+    // (item_id, decision, reviewer, log_reason) —— 权威写成功后统一标台账。
+    let mut marked: Vec<(i64, String, String, String)> = Vec::new();
+    for (item_id, candidate_id, decision, reviewer, reason, _) in items {
+        let reviewer_s = reviewer.clone().unwrap_or_else(|| "unknown".into());
+        let reason_s = reason.clone().unwrap_or_else(|| "-".into());
+        if decision.as_str() == "DEFERRED" {
+            marked.push((
+                *item_id,
+                decision.clone(),
+                reviewer_s,
+                "deferred: no authoritative status change".into(),
+            ));
+            succeeded += 1;
+            continue;
+        }
+        let Some(poc_id) = rtis_poc_id(candidate_id) else {
+            failures.push(json!({
+                "candidate_id": candidate_id,
+                "error": "candidate_id not in rtis poc id forms (rtis:poc:N | rtis-poc-N)"
+            }));
+            continue;
+        };
+        let row = corpus.with_conn(|c| {
+            c.query_row(
+                "SELECT code, kind, category, tags FROM poc WHERE id = ?1",
+                [poc_id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                    ))
+                },
+            )
+        });
+        let (code, kind, category, tags) = match row {
+            Ok(row) => row,
+            Err(_) => {
+                failures.push(json!({
+                    "candidate_id": candidate_id,
+                    "error": format!("rtis poc row {poc_id} not found in corpus db")
+                }));
+                continue;
+            }
+        };
+        match decision.as_str() {
+            "APPROVED" => {
+                let entries = overlay["entries"].as_array_mut().expect("entries array");
+                // 幂等：已在 curated 面（含既有 curation 条目）则不重复追加。
+                let dup = entries
+                    .iter()
+                    .any(|e| e.get("knowledge_id").and_then(Value::as_i64) == Some(poc_id));
+                if !dup {
+                    let technology_tags: Vec<String> = tags
+                        .as_deref()
+                        .unwrap_or("")
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    entries.push(json!({
+                        "knowledge_id": poc_id,
+                        "code": code,
+                        "original_category": format!(
+                            "{}:{}",
+                            kind.as_deref().unwrap_or("poc"),
+                            category.as_deref().unwrap_or("other")
+                        ),
+                        "technology_tags": technology_tags,
+                        "rip_curation_provenance": {
+                            "batch_id": batch_id,
+                            "decision": "APPROVED",
+                            "reviewer": reviewer_s,
+                            "reason": reason_s,
+                        },
+                    }));
+                    overlay_writes += 1;
+                }
+                marked.push((
+                    *item_id,
+                    decision.clone(),
+                    reviewer_s,
+                    format!("batch-review {batch_id}: curated lane entry (code={code})"),
+                ));
+                succeeded += 1;
+            }
+            "REJECTED" => {
+                let excluded = overlay["excluded_knowledge_ids"]
+                    .as_array_mut()
+                    .expect("excluded array");
+                let dup = excluded.iter().any(|v| v.as_i64() == Some(poc_id));
+                if !dup {
+                    excluded.push(json!(poc_id));
+                    overlay_writes += 1;
+                }
+                marked.push((
+                    *item_id,
+                    decision.clone(),
+                    reviewer_s,
+                    format!("batch-review {batch_id}: excluded from candidate lane"),
+                ));
+                succeeded += 1;
+            }
+            _ => {}
+        }
+    }
+    write_rtis_overlay_atomic(&overlay_path, &overlay)?;
+    let mut conn = pool.get()?;
+    let mut tx = conn.transaction()?;
+    for (item_id, decision, reviewer_s, log_reason) in &marked {
+        tx.execute(
+            "UPDATE review_batch_item SET applied_at=now() WHERE item_id=$1",
+            &[item_id],
+        )?;
+        tx.execute(
+            "INSERT INTO review_batch_decision_log
+             (item_id,action,from_decision,to_decision,reviewer,reason)
+             VALUES ($1,'apply',$2,$2,$3,$4)",
+            &[item_id, decision, reviewer_s, log_reason],
+        )?;
+    }
+    tx.commit()?;
+    Ok(json!({
+        "command": "apply",
+        "batch_id": batch_id,
+        "domain": domain,
+        "mode": "rtis_overlay",
+        "matched": items.len(),
+        "succeeded": succeeded,
+        "overlay_writes": overlay_writes,
+        "failed": failures.len(),
+        "failures": failures,
+        "note": "APPROVED -> curation overlay entries[] (curated lane); REJECTED -> excluded_knowledge_ids[] (candidate lane exclusion); DEFERRED records review without authoritative change"
+    }))
+}
+
+/// undo 面：从 overlay 移除单个 poc id 的权威痕迹（entries[] 按
+/// rip_curation_provenance.batch_id 匹配才移除；excluded_knowledge_ids[]
+/// 按 id 移除）。返回 1 = 有移除，0 = 无痕迹（幂等）。
+fn undo_rtis_overlay_entry(poc_id: &i64, batch_id: &str) -> IntelResult<usize> {
+    let overlay_path = rtis_overlay_path();
+    let raw = std::fs::read_to_string(&overlay_path).map_err(|e| {
+        IntelError::Invalid(format!(
+            "rtis curation overlay {} unreadable: {e}",
+            overlay_path.display()
+        ))
+    })?;
+    let mut overlay: Value = serde_json::from_str(&raw)
+        .map_err(|e| IntelError::Invalid(format!("rtis curation overlay invalid JSON: {e}")))?;
+    let mut removed = 0usize;
+    if let Some(entries) = overlay.get_mut("entries").and_then(Value::as_array_mut) {
+        let before = entries.len();
+        entries.retain(|e| {
+            let id_match = e.get("knowledge_id").and_then(Value::as_i64) == Some(*poc_id);
+            let batch_match = e
+                .get("rip_curation_provenance")
+                .and_then(|p| p.get("batch_id"))
+                .and_then(Value::as_str)
+                == Some(batch_id);
+            !(id_match && batch_match)
+        });
+        removed += before - entries.len();
+    }
+    if let Some(excluded) = overlay
+        .get_mut("excluded_knowledge_ids")
+        .and_then(Value::as_array_mut)
+    {
+        let before = excluded.len();
+        excluded.retain(|v| v.as_i64() != Some(*poc_id));
+        removed += before - excluded.len();
+    }
+    if removed > 0 {
+        write_rtis_overlay_atomic(&overlay_path, &overlay)?;
+    }
+    Ok(removed)
+}
 
 /// nuclei 域权威路由：把台账 APPROVED/REJECTED 经 `rp-plugin review
 /// knowledge.nuclei-templates` 写回 KSE（受控写面 + audit）。candidate_id 形状
