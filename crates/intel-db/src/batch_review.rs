@@ -3,8 +3,9 @@
 //! 定位：`review_batch` / `review_batch_item` / `review_batch_decision_log`
 //! 三表（V0014）承载审核台账。`decide` / `undo` 追加决策日志；`apply` 按域
 //! 路由（skill_relation_* 更新 knowledge_relations；knowledge_ingestion 仅
-//! 更新提及候选状态；其他未接线域明确保持 ledger_only）。dry-run 是默认，
-//! `--apply` 显式提交。
+//! 更新提及候选状态；vulnerability 翻转 knowledge_entity_source_assessments
+//! 身份源评估（V0012）；weapon/poc/poc_sensitive 未接线明确保持 ledger_only）。
+//! dry-run 是默认，`--apply` 显式提交。
 //! 红线：本模块不自动批准任何候选；不修改历史日志行（undo 是追加）。
 
 use crate::{IntelError, IntelResult, PgPool};
@@ -594,6 +595,77 @@ pub fn undo(
             }
             authoritative_reverted += 1;
         }
+        if applied && domain == "vulnerability" {
+            // 回退该 CVE 身份源的评估状态到 apply 前值（最近一条评估日志的
+            // from_status；日志 append-only，回退本身也追加新日志行）。
+            let sources = tx.query(
+                "SELECT s.source_ref_id
+                 FROM knowledge_entity_sources s
+                 JOIN knowledge_entity_refs e USING (entity_ref_id)
+                 WHERE e.entity_type='vulnerability' AND e.canonical_key=$1
+                   AND s.source_system IN ('knowledge.cisa-kev','knowledge.pocindex-kev')
+                 ORDER BY s.source_ref_id",
+                &[candidate_id],
+            )?;
+            if sources.is_empty() {
+                failures.push(json!({
+                    "candidate_id": candidate_id,
+                    "error": "vulnerability identity sources not found for revert"
+                }));
+                continue;
+            }
+            for row in &sources {
+                let source_ref_id: String = row.get(0);
+                let Some(a) = tx.query_opt(
+                    "SELECT a.review_status AS cur, a.trust_class, a.license_expression,
+                            a.license_status, l.from_status AS prev
+                     FROM knowledge_entity_source_assessments a
+                     LEFT JOIN LATERAL (
+                         SELECT from_status FROM knowledge_entity_source_review_log
+                         WHERE source_ref_id=a.source_ref_id ORDER BY review_id DESC LIMIT 1
+                     ) l ON true
+                     WHERE a.source_ref_id=$1",
+                    &[&source_ref_id],
+                )?
+                else {
+                    continue;
+                };
+                let cur_status: String = a.get("cur");
+                let revert_to = a
+                    .get::<_, Option<String>>("prev")
+                    .unwrap_or_else(|| "UNREVIEWED".to_string());
+                if cur_status == revert_to {
+                    // 已是 apply 前状态（幂等），不追加日志。
+                    continue;
+                }
+                let trust_class: String = a.get("trust_class");
+                let license_expression: String = a.get("license_expression");
+                let license_status: String = a.get("license_status");
+                tx.execute(
+                    "UPDATE knowledge_entity_source_assessments
+                     SET review_status=$2, updated_at=now()
+                     WHERE source_ref_id=$1",
+                    &[&source_ref_id, &revert_to],
+                )?;
+                tx.execute(
+                    "INSERT INTO knowledge_entity_source_review_log (
+                         source_ref_id, from_status, to_status, from_trust_class, to_trust_class,
+                         from_license_expression, to_license_expression, from_license_status,
+                         to_license_status, reason, reviewer
+                     ) VALUES ($1,$2,$3,$4,$4,$5,$5,$6,$6,'batch review undo',$7)",
+                    &[
+                        &source_ref_id,
+                        &cur_status,
+                        &revert_to,
+                        &trust_class,
+                        &license_expression,
+                        &license_status,
+                        &reviewer,
+                    ],
+                )?;
+            }
+            authoritative_reverted += 1;
+        }
         tx.execute(
             "UPDATE review_batch_item
              SET decision=$2, reviewer=$3,
@@ -625,6 +697,8 @@ pub fn undo(
 
 /// 按域路由执行已决策条目。dry-run 默认（`--apply` 提交）。
 /// skill_relation_* 域：更新 knowledge_relations.review_status + 关系审核日志。
+/// vulnerability 域：翻转 knowledge_entity_source_assessments 身份源评估
+/// （cisa-kev / pocindex；检测模板源留给 nuclei 批次的 KSE 通道）。
 /// 其余域：权威通道接线前明确 ledger_only，不做任何权威写入。
 pub fn apply_batch(
     pool: &PgPool,
@@ -679,7 +753,9 @@ pub fn apply_batch(
             "domain": domain.clone(),
             "mode": "dry_run",
             "matched": items.len(),
-            "routed": if domain.starts_with("skill_relation") { domain.clone() } else { "ledger_only".to_string() },
+            "routed": if domain.starts_with("skill_relation") { domain.clone() }
+                else if domain == "vulnerability" { "entity_source_assessments".to_string() }
+                else { "ledger_only".to_string() },
             "sample_candidate_ids": items.iter().take(20).map(|(_, c, _, _, _, _)| c.clone()).collect::<Vec<_>>(),
         }));
     }
@@ -738,6 +814,145 @@ pub fn apply_batch(
             "failed": failures.len(),
             "failures": failures,
             "note": "approval records human review of an identifier mention only; it does not assert or publish a verified knowledge claim"
+        }));
+    }
+    if domain == "vulnerability" {
+        // 权威通道：knowledge_entity_source_assessments（V0012 统一实体源评估）。
+        // candidate_id = knowledge_entity_refs.canonical_key（CVE 身份）；只翻转
+        // 身份源（cisa-kev / pocindex），检测模板源留给 nuclei 批次的 KSE 通道。
+        // APPROVED 要求 CURRENT 快照（与 knowledge_graph 同门）；DEFERRED =
+        // 审核已发生但权威侧不动；未导入实体的条目按失败计（诚实面）。
+        let mut succeeded = 0usize;
+        let mut assessment_writes = 0usize;
+        let mut failures: Vec<Value> = Vec::new();
+        for (item_id, candidate_id, decision, reviewer, reason, _) in &items {
+            let reviewer_s = reviewer.clone().unwrap_or_else(|| "unknown".into());
+            let reason_s = reason.clone().unwrap_or_else(|| "-".into());
+            if decision.as_str() == "DEFERRED" {
+                tx.execute(
+                    "UPDATE review_batch_item SET applied_at=now() WHERE item_id=$1",
+                    &[item_id],
+                )?;
+                tx.execute(
+                    "INSERT INTO review_batch_decision_log
+                     (item_id,action,from_decision,to_decision,reviewer,reason)
+                     VALUES ($1,'apply',$2,$2,$3,'deferred: no authoritative status change')",
+                    &[item_id, decision, &reviewer_s],
+                )?;
+                succeeded += 1;
+                continue;
+            }
+            let next_status = match decision.as_str() {
+                "APPROVED" => "APPROVED",
+                "REJECTED" => "REJECTED",
+                _ => continue,
+            };
+            let entity = tx.query_opt(
+                "SELECT entity_ref_id FROM knowledge_entity_refs
+                 WHERE entity_type='vulnerability' AND canonical_key=$1",
+                &[candidate_id],
+            )?;
+            let Some(entity_row) = entity else {
+                failures.push(json!({
+                    "candidate_id": candidate_id,
+                    "error": "vulnerability entity ref not imported (canonical_key miss)"
+                }));
+                continue;
+            };
+            let entity_ref_id: String = entity_row.get("entity_ref_id");
+            let sources = tx.query(
+                "SELECT s.source_ref_id, s.source_state, a.review_status AS current_status,
+                        a.trust_class, a.license_expression, a.license_status
+                 FROM knowledge_entity_sources s
+                 JOIN knowledge_entity_source_assessments a USING (source_ref_id)
+                 WHERE s.entity_ref_id=$1 AND s.source_entity_id=$2
+                   AND s.source_system IN ('knowledge.cisa-kev','knowledge.pocindex-kev')
+                 ORDER BY s.source_ref_id",
+                &[&entity_ref_id, candidate_id],
+            )?;
+            if sources.is_empty() {
+                failures.push(json!({
+                    "candidate_id": candidate_id,
+                    "error": "no identity source rows (cisa-kev/pocindex) for this entity"
+                }));
+                continue;
+            }
+            let log_reason = format!("batch-review {batch_id}: {reason_s}");
+            let mut item_writes = 0usize;
+            let mut item_failed = false;
+            for row in &sources {
+                let source_ref_id: String = row.get("source_ref_id");
+                let source_state: String = row.get("source_state");
+                let current_status: String = row.get("current_status");
+                if next_status == "APPROVED" && source_state != "CURRENT" {
+                    failures.push(json!({
+                        "candidate_id": candidate_id,
+                        "source_ref_id": source_ref_id,
+                        "error": format!("approval requires a CURRENT source snapshot (state={source_state})")
+                    }));
+                    item_failed = true;
+                    continue;
+                }
+                if current_status == next_status {
+                    // 幂等：已是目标态，不追加评估日志。
+                    item_writes += 1;
+                    continue;
+                }
+                let trust_class: String = row.get("trust_class");
+                let license_expression: String = row.get("license_expression");
+                let license_status: String = row.get("license_status");
+                tx.execute(
+                    "UPDATE knowledge_entity_source_assessments
+                     SET review_status=$2, updated_at=now()
+                     WHERE source_ref_id=$1",
+                    &[&source_ref_id, &next_status],
+                )?;
+                tx.execute(
+                    "INSERT INTO knowledge_entity_source_review_log (
+                         source_ref_id, from_status, to_status, from_trust_class, to_trust_class,
+                         from_license_expression, to_license_expression, from_license_status,
+                         to_license_status, reason, reviewer
+                     ) VALUES ($1,$2,$3,$4,$4,$5,$5,$6,$6,$7,$8)",
+                    &[
+                        &source_ref_id,
+                        &current_status,
+                        &next_status,
+                        &trust_class,
+                        &license_expression,
+                        &license_status,
+                        &log_reason,
+                        &reviewer_s,
+                    ],
+                )?;
+                item_writes += 1;
+            }
+            if !item_failed {
+                tx.execute(
+                    "UPDATE review_batch_item SET applied_at=now() WHERE item_id=$1",
+                    &[item_id],
+                )?;
+                tx.execute(
+                    "INSERT INTO review_batch_decision_log
+                     (item_id,action,from_decision,to_decision,reviewer,reason)
+                     VALUES ($1,'apply',$2,$2,$3,$4)",
+                    &[item_id, decision, &reviewer_s, &log_reason],
+                )?;
+                assessment_writes += item_writes;
+                succeeded += 1;
+            }
+        }
+        tx.commit()?;
+        return Ok(json!({
+            "command": "apply",
+            "batch_id": batch_id,
+            "domain": domain,
+            "mode": "entity_source_assessments",
+            "matched": items.len(),
+            "succeeded": succeeded,
+            "assessment_writes": assessment_writes,
+            "failed": failures.len(),
+            "failures": failures,
+            "note": "identity-source assessments (cisa-kev/pocindex) follow the ledger decision; detection-template sources stay with the nuclei KSE channel"
         }));
     }
     if !domain.starts_with("skill_relation") {

@@ -193,7 +193,9 @@ pub fn build_search_index(tmp_dir: &Path) -> PathBuf {
         .expect("build search index");
     let resource_count = platform
         .with_conn(|connection| {
-            connection.query_row("SELECT count(*) FROM resource", [], |row| row.get::<_, i64>(0))
+            connection.query_row("SELECT count(*) FROM resource", [], |row| {
+                row.get::<_, i64>(0)
+            })
         })
         .expect("count platform resources");
     assert_eq!(resource_count, 81, "real dryrun corpus is 81 resources");

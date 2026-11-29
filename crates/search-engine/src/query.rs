@@ -145,8 +145,7 @@ impl SearchEngine {
         // 4) 混合打分（缺证轴剔除后归一）+ 排序（eri tie-break：分数、质量、ID）
         let mut hits: Vec<SearchHit> = Vec::new();
         let mut abstained = 0usize;
-        let orig_keywords: Vec<String> =
-            query.keywords.iter().map(|k| k.to_lowercase()).collect();
+        let orig_keywords: Vec<String> = query.keywords.iter().map(|k| k.to_lowercase()).collect();
         for (d, bm) in &matched {
             let cov_tokens = coverage_token_set(d);
             let mut reasons: Vec<String> = Vec::new();
@@ -210,7 +209,9 @@ impl SearchEngine {
             if !orig_keywords.is_empty() {
                 let subject = &orig_keywords[0];
                 let subject_hit = cov_tokens.iter().any(|t| t == subject.as_str())
-                    || cov_tokens.iter().any(|t| t.as_str() == format!("{subject}s"));
+                    || cov_tokens
+                        .iter()
+                        .any(|t| t.as_str() == format!("{subject}s"));
                 weights_used.push((SUBJECT_WEIGHT, if subject_hit { 1.0 } else { 0.0 }));
             }
 
@@ -252,9 +253,7 @@ impl SearchEngine {
                     .count();
                 // 主题词命中豁免：首词（查询主题）单独命中即意图对齐，
                 // "zabbix remote code execution" 只命中 zabbix 的模板不放逐。
-                let subject_matched = cov_tokens
-                    .iter()
-                    .any(|t| t == orig_keywords[0].as_str())
+                let subject_matched = cov_tokens.iter().any(|t| t == orig_keywords[0].as_str())
                     || cov_tokens
                         .iter()
                         .any(|t| t.as_str() == format!("{}s", orig_keywords[0]));

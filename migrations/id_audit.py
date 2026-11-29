@@ -45,7 +45,7 @@ ID_AUDIT_VERSION = "1.1.1"
 
 MIG_DIR = Path(__file__).resolve().parent
 
-SRC_CATALOG = Path("/home/emo/code/pensting/security-research-upgrade/eri/db/catalog.db")
+SRC_CATALOG = Path("/media/emo/code/pensting/security-research-upgrade/eri/db/catalog.db")
 SRC_KNOWLEDGE = Path("/home/emo/.dsh/redteam/knowledge.db")
 SRC_TASKS_DIR = Path("/home/emo/.dsh/redteam/rtis/data/tasks")
 

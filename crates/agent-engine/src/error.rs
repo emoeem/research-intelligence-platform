@@ -85,6 +85,10 @@ impl From<database::DbError> for AgentError {
 
 impl From<tool_registry::RegistryError> for AgentError {
     fn from(e: tool_registry::RegistryError) -> Self {
-        AgentError::Definition(format!("registry lookup failed: {e}"))
+        match &e {
+            // 存储面不可用 = 系统错误（P0 错误分类），不混入定义面。
+            tool_registry::RegistryError::Storage(_) => AgentError::Storage(e.to_string()),
+            _ => AgentError::Definition(format!("registry lookup failed: {e}")),
+        }
     }
 }

@@ -1366,7 +1366,7 @@ fn err_payload(message: &str, category: &str) -> Value {
 }
 
 /// 引擎提交拒绝转载荷（D-TC-05：拒绝不落行；T2 缺授权引用为 POLICY_DENIED，
-/// 其余为 VALIDATION，词表同 Rejection::category）。
+/// 注册表/存储不可用为 INFRA，其余为 VALIDATION，词表同 Rejection::category）。
 fn rejection_payload(e: EngineError) -> Value {
     match e {
         EngineError::Rejected(r) => err_payload(&r.reason(), r.category()),

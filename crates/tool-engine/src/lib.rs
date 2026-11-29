@@ -171,13 +171,11 @@ impl Engine {
         caller_id: Option<&str>,
     ) -> Result<Submitted, EngineError> {
         let req: SubmitRequest = request::structural_check(request)?;
-        // Registry 面：工具存在。
-        let detail = self.registry.query(&req.tool_id).map_err(|e| match e {
-            tool_registry::RegistryError::NotFound { .. } => {
-                Rejection::UnknownTool(req.tool_id.clone())
-            }
-            other => Rejection::Structural(format!("registry lookup failed: {other}")),
-        })?;
+        // Registry 面：工具存在（Storage = INFRA 系统错误，不误报未注册）。
+        let detail = self
+            .registry
+            .query(&req.tool_id)
+            .map_err(|e| request::classify_registry_error(e, &req.tool_id))?;
         // 版本解析。
         let tool_version = match &req.tool_version {
             Some(v) => {
@@ -228,6 +226,7 @@ impl Engine {
                     tool_id: req.tool_id.clone(),
                     version: tool_version.clone(),
                 },
+                tool_registry::RegistryError::Storage(err) => Rejection::Infra(err),
                 other => Rejection::Structural(format!("schema lookup failed: {other}")),
             })?;
         tool_registry::jsonschema_lite::validate_instance(&input_schema, &req.input)

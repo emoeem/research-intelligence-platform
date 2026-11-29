@@ -69,7 +69,7 @@ _SNAP = Path(__file__).resolve().parent / "sources-snapshot"
 def _snap(p: Path) -> Path:
     return _SNAP / p.name if (_SNAP / p.name).exists() else p
 
-SRC_CATALOG = _snap(Path("/home/emo/code/pensting/security-research-upgrade/eri/db/catalog.db"))
+SRC_CATALOG = _snap(Path("/media/emo/code/pensting/security-research-upgrade/eri/db/catalog.db"))
 SRC_KNOWLEDGE = _snap(Path("/home/emo/.dsh/redteam/knowledge.db"))
 SRC_TASKS_DIR = (_SNAP / "tasks") if (_SNAP / "tasks").is_dir() else Path("/home/emo/.dsh/redteam/rtis/data/tasks")
 

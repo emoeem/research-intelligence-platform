@@ -587,7 +587,11 @@ fn load_platform_skills(platform: &Pool, docs: &mut Vec<IndexDoc>) -> Result<(),
             let when_to_use: Option<String> = r.get(3)?;
             let _governance: Option<String> = r.get(4)?;
             let enabled: Option<i64> = r.get(5)?;
-            let lane = if enabled.unwrap_or(0) == 1 { "ACTIVE" } else { "CANDIDATE" };
+            let lane = if enabled.unwrap_or(0) == 1 {
+                "ACTIVE"
+            } else {
+                "CANDIDATE"
+            };
             let summary = match (description, when_to_use) {
                 (Some(d), Some(w)) => Some(format!("{d}；适用场景：{w}")),
                 (Some(d), None) => Some(d),

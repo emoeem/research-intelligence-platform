@@ -46,8 +46,9 @@ pub struct Budget {
     pub max_output_bytes: Option<u64>,
 }
 
-/// 提交校验拒绝类别（§5.3 同源词表：提交期只产生 VALIDATION 与
-/// POLICY_DENIED 两类，§3.2 第 1 行备注同步拒绝）。
+/// 提交校验拒绝类别（§5.3 同源词表：提交期产生 VALIDATION /
+/// POLICY_DENIED / INFRA 三类，§3.2 第 1 行备注同步拒绝；INFRA =
+/// 注册表/存储面不可用等系统错误，不是提交方的用户错误）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Rejection {
     /// 结构不合法（协议版本/缺字段/禁用字段）。
@@ -69,6 +70,8 @@ pub enum Rejection {
     MissingAuthorization(String),
     /// input 不合 input_schema（VALIDATION）。
     InputSchemaViolation(String),
+    /// 基础设施面失败（注册表/存储不可用等系统错误，INFRA）。
+    Infra(String),
 }
 
 impl Rejection {
@@ -76,6 +79,7 @@ impl Rejection {
     pub fn category(&self) -> &'static str {
         match self {
             Rejection::MissingAuthorization(_) => "POLICY_DENIED",
+            Rejection::Infra(_) => "INFRA",
             _ => "VALIDATION",
         }
     }
@@ -94,6 +98,9 @@ impl Rejection {
                 format!("permission_level=T2 requires authorization_ref (D-TC-05): {t}")
             }
             Rejection::InputSchemaViolation(r) => format!("input fails input_schema: {r}"),
+            Rejection::Infra(r) => {
+                format!("infrastructure failure (storage/registry unavailable): {r}")
+            }
         }
     }
 
@@ -101,8 +108,22 @@ impl Rejection {
     pub fn code(&self) -> Value {
         match self {
             Rejection::MissingAuthorization(_) => json!("POLICY_DENIED"),
+            Rejection::Infra(_) => json!(-32603),
             _ => json!(-32602),
         }
+    }
+}
+
+/// 注册表查询错误 → 提交拒绝分类（P0 错误分类：NotFound = 工具未登记
+/// （VALIDATION，"unknown tool"）；Storage = 存储面不可用（INFRA，
+/// -32603，不再误报为工具未注册）；其余按结构问题处理（VALIDATION））。
+pub fn classify_registry_error(e: tool_registry::RegistryError, tool_id: &str) -> Rejection {
+    match e {
+        tool_registry::RegistryError::NotFound { .. } => {
+            Rejection::UnknownTool(tool_id.to_string())
+        }
+        tool_registry::RegistryError::Storage(err) => Rejection::Infra(err),
+        other => Rejection::Structural(format!("registry lookup failed: {other}")),
     }
 }
 
@@ -271,5 +292,45 @@ mod tests {
             structural_check(&v3),
             Err(Rejection::InvalidRunId(_))
         ));
+    }
+
+    /// P0 错误分类：注册表 Storage 不可用按 INFRA（-32603）上报，
+    /// 不再混入 "unknown tool"（VALIDATION）用户错误词表。
+    #[test]
+    fn registry_error_classification() {
+        // NotFound = 工具未登记（VALIDATION）。
+        let r = classify_registry_error(
+            tool_registry::RegistryError::NotFound {
+                tool_id: "rip.ghost.tool".to_string(),
+                version: None,
+            },
+            "rip.ghost.tool",
+        );
+        assert_eq!(r.category(), "VALIDATION");
+        assert!(matches!(r, Rejection::UnknownTool(_)));
+
+        // Storage = 存储面不可用（INFRA / -32603）。
+        let r = classify_registry_error(
+            tool_registry::RegistryError::Storage("database is locked".to_string()),
+            "rip.doc.parse",
+        );
+        assert_eq!(r.category(), "INFRA");
+        assert_eq!(r.code(), json!(-32603));
+        let reason = r.reason();
+        assert!(
+            reason.contains("infrastructure failure"),
+            "reason: {reason}"
+        );
+
+        // 其余（校验九条定位）按结构问题（VALIDATION）。
+        let r = classify_registry_error(
+            tool_registry::RegistryError::Validation {
+                rule: tool_registry::ValidationRule::VersionComparable,
+                tool_id: None,
+                reason: "bad".to_string(),
+            },
+            "rip.doc.parse",
+        );
+        assert_eq!(r.category(), "VALIDATION");
     }
 }
