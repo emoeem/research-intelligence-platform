@@ -28,7 +28,7 @@ use crate::estimate::est_tokens;
 use crate::intent::{classify, emit_intent_event, IntentConfig};
 use crate::manifest::{ItemRow, ManifestRow, ManifestStore, RefEventRow};
 use crate::policy::BudgetPolicy;
-use crate::score::{candidate_est_tokens, score_candidate, ScoreWeights};
+use crate::score::{candidate_est_tokens, score_candidate_with_keywords, ScoreWeights};
 use crate::source::{Candidate, ContextSource};
 use crate::{ContentRef, ContextItemKind, ContextLayer, InclusionForm, RefEvent};
 use audit_engine::AuditEngine;
@@ -153,6 +153,8 @@ impl Broker {
         let mut irrelevant_count = 0usize;
         let mut irrelevant_samples: Vec<String> = Vec::new();
         let mut scored: Vec<ScoredCandidate> = Vec::new();
+        // 查询词表只算一次（原逐候选 relevance_terms 全量重算的装配面热点）。
+        let query_terms = crate::score::relevance_terms(&intent.query.text_normalized);
         for source in &self.sources {
             match source.candidates_for_task(&intent.query, &req.task_id, SOURCE_CANDIDATE_CAP) {
                 Ok(candidates) => {
@@ -164,11 +166,12 @@ impl Broker {
                             past_success: None,
                             governance: candidate.governance.clone(),
                         };
-                        let result = score_candidate(
+                        let result = score_candidate_with_keywords(
                             &candidate,
                             &intent,
                             &metrics,
                             &ScoreWeights::default(),
+                            &query_terms,
                         );
                         if result.veto_reason.is_some() {
                             warnings.push(format!(
@@ -178,7 +181,7 @@ impl Broker {
                             ));
                             continue;
                         }
-                        if !crate::score::relevance_terms(&intent.query.text_normalized).is_empty()
+                        if !query_terms.is_empty()
                             && result.relevance == 0
                             && candidate.layer == ContextLayer::L2
                             && matches!(

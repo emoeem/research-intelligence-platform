@@ -340,6 +340,19 @@ pub fn score_candidate(
     metrics: &CandidateMetrics,
     weights: &ScoreWeights,
 ) -> Scored {
+    let keywords = relevance_terms(&intent.query.text_normalized);
+    score_candidate_with_keywords(candidate, intent, metrics, weights, &keywords)
+}
+
+/// [`score_candidate`] 的预计算变体：keywords 由调用方算好传入（装配循环逐候选
+/// 打分时查询词表只算一次），其余行为与 [`score_candidate`] 逐位等价。
+pub fn score_candidate_with_keywords(
+    candidate: &Candidate,
+    intent: &ClassifyResult,
+    metrics: &CandidateMetrics,
+    weights: &ScoreWeights,
+    keywords: &[String],
+) -> Scored {
     let veto_reason = vetoes(metrics.governance.as_deref()).map(str::to_string);
 
     // family_match：候选族解析后落进意图 families 集。
@@ -375,20 +388,27 @@ pub fn score_candidate(
         + weights.recency * components.recency
         + weights.past_success * components.past_success;
 
-    // 词元级关键词命中信号（kw: 前缀）。
-    let keywords = relevance_terms(&intent.query.text_normalized);
-    let candidate_tokens = search_engine::tokenizer::coverage_tokens(&format!(
+    // 词元级关键词命中信号（kw: 前缀）。候选文本只拼接一次、token 化一次；
+    // relevance_score(query, candidate_text) 以预计算项内联等价：keywords 即
+    // relevance_terms(query)、candidate_tokens 即 coverage_tokens(candidate_text)，
+    // 命中数与关键词命中信号共用同一次 keyword_hits 结果。
+    let candidate_text = format!(
         "{} {} {} {}",
         candidate.title, candidate.summary, candidate.item_id, candidate.reference.ref_id
-    ));
-    let hits = keyword_hits(&keywords, &candidate_tokens);
-    let relevance = relevance_score(
-        &intent.query.text_normalized,
-        &format!(
-            "{} {} {} {}",
-            candidate.title, candidate.summary, candidate.item_id, candidate.reference.ref_id
-        ),
     );
+    let candidate_tokens = search_engine::tokenizer::coverage_tokens(&candidate_text);
+    let hits = keyword_hits(keywords, &candidate_tokens);
+    let query_cves = cve_ids(&intent.query.text_normalized);
+    let cve_gate_open = query_cves.is_empty()
+        || cve_ids(&candidate_text)
+            .into_iter()
+            .next()
+            .is_some_and(|id| query_cves.contains(&id));
+    let relevance = if cve_gate_open && hits.len() >= keywords.len().min(2) {
+        hits.len()
+    } else {
+        0
+    };
 
     let mut matched_signals: Vec<String> = intent
         .matched_signals
