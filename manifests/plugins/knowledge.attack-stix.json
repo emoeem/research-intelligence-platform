@@ -2,7 +2,7 @@
   "schema_version": "1",
   "id": "knowledge.attack-stix",
   "name": "MITRE ATT&CK 技术目录",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "kind": "knowledge",
   "description": "MITRE ATT&CK Enterprise 技术目录（STIX bundle）：按 Technique ID 摄取攻击技术名称/官方描述/kill chain 阶段/平台等目录事实，不摄取任何可执行内容，不推断适用性。",
   "authors": ["The MITRE Corporation"],

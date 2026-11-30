@@ -1585,7 +1585,10 @@ fn parse_attack_stix_json(
                 item_key: ext_id.to_string(),
                 title: name.to_string(),
                 description: None,
-                body: description.to_string(),
+                // 技术 ID 必须进正文首行：检索索引的 FTS 文本取 title 与
+                // body 前 200 字符，ID 只在 item_key 会导致「按 T1059 查不到
+                // T1059 自身」（对手技术 ID 是主查询面）。
+                body: format!("Technique {ext_id}: {name}\n\n{description}"),
                 category_path: vec!["ATT&CK".to_string(), domain.to_string()],
                 canonical_url: Some(url),
                 source_location: json!({"file": rel_to_package(package_dir, &path)}),
@@ -4395,6 +4398,14 @@ http:
             json!(["Linux", "Windows"])
         );
         assert!(items[0].body.contains("Adversary may do X"));
+        // 技术 ID 进正文首行（FTS 片段取 body 前 200 字符，ID 必须可检索）。
+        assert!(
+            items[0]
+                .body
+                .starts_with("Technique T1548.002: Bypass User Account Control"),
+            "body must lead with the technique id: {}",
+            items[0].body
+        );
         assert_eq!(items[1].item_key, "T9999");
         assert_eq!(stats, kp::FilterStats::default());
 
