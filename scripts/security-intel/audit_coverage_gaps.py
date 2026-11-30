@@ -55,7 +55,7 @@ SOURCE_MATRIX: list[dict[str, str]] = [
     {"source": "PayloadsAllTheThings", "verdict": "已接入（批 2，DISCOVERED 待审核）", "evidence": "knowledge.pat 0.1.1：142 篇 markdown 方法文档（commit 钉定），document_markdown parser markdown_doc"},
     {"source": "OSV", "verdict": "缺失", "evidence": "供应侧面与 cargo-deny 分工未定，排 P1"},
     {"source": "Sigma", "verdict": "缺失（许可待审）", "evidence": "DRL 1.1 许可审查前置，缓引"},
-    {"source": "OWASP Cheat Sheets", "verdict": "缺失", "evidence": "CC-BY-SA-4.0；document_markdown 按篇切分即可（管线已由 PAT 子批打通）"},
+    {"source": "OWASP Cheat Sheets", "verdict": "已接入（批 4，APPROVED）", "evidence": "knowledge.owasp-cheatsheets 0.1.0：142 篇 cheatsheets（commit f9bd7a92 钉定，CC-BY-SA-4.0），document_markdown parser markdown_doc"},
     {"source": "SecLists", "verdict": "缺失（资源面）", "evidence": "进 resource/wordlist 体系（resource 表 81 目录），不做知识卡"},
     {"source": "Atomic Red Team", "verdict": "缺失", "evidence": "MIT；Test Case 型，排 P1"},
     {"source": "HackTricks", "verdict": "缺失（来源待审）", "evidence": "混合许可/第三方材料，缓引"},

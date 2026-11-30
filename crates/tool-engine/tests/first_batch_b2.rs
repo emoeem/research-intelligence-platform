@@ -303,6 +303,8 @@ fn b2_protected_scripts_untouched_by_tests() {
         "build_attack_stix_package.py",
         "build_cve_v5_package.py",
         "build_pat_package.py",
+        // 2026-11-30 批 4：OWASP Cheat Sheet Series 钉定包 builder（只读上游）。
+        "build_owasp_cheatsheets_package.py",
     ];
     for line in stdout.lines() {
         let code = line.chars().take(2).collect::<String>();

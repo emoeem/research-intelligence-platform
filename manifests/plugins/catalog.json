@@ -1,11 +1,11 @@
 {
   "schema_version": "1",
-  "generated_at_unix": 1795975024,
+  "generated_at_unix": 1796044062,
   "default_trust": "official",
   "entries": [
     {
       "plugin_id": "knowledge.attack-stix",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "name": "MITRE ATT&CK 技术目录",
       "kind": "knowledge",
       "description": "MITRE ATT&CK Enterprise 技术目录（STIX bundle）：按 Technique ID 摄取攻击技术名称/官方描述/kill chain 阶段/平台等目录事实，不摄取任何可执行内容，不推断适用性。",
@@ -79,6 +79,21 @@
       "manifest_path": "target/catalog-staging/knowledge.nuclei-templates.json"
     },
     {
+      "plugin_id": "knowledge.owasp-cheatsheets",
+      "version": "0.1.0",
+      "name": "OWASP Cheat Sheet Series",
+      "kind": "knowledge",
+      "description": "OWASP Cheat Sheet Series 应用安全实践指南（142 篇）：按文档摄取认证、会话、输入验证、密码学、API 安全、安全开发等防御与工程实践，只摄取 Markdown 正文，不摄取图片/脚本，不执行任何内容。",
+      "license": "CC-BY-SA-4.0",
+      "source_type": "local_dir",
+      "source_ref": "target/owasp-package",
+      "source_default_trust": "local",
+      "trust_level": "official",
+      "install_confirmation": "single",
+      "auto_update_prompt": true,
+      "manifest_path": "target/catalog-staging/knowledge.owasp-cheatsheets.json"
+    },
+    {
       "plugin_id": "knowledge.pat",
       "version": "0.1.1",
       "name": "PayloadsAllTheThings 方法文档",
@@ -139,5 +154,5 @@
       "manifest_path": "target/catalog-staging/knowledge.tongui-course-notes.json"
     }
   ],
-  "content_sha256": "1cf64336ae3f830ddfd9c419a70cb8da93946c70fcd8804b334446b7e1e42171"
+  "content_sha256": "7ea9a30f4a0293e4d424c2efe22648996d63af50593eaff0fdb43cf526ea441b"
 }

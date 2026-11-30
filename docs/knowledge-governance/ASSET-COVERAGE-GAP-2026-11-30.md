@@ -60,7 +60,7 @@ weapon/poc/poc_sensitive → curation overlay 权威通道）。
 | PoCIndex 元数据 | 已存在 | knowledge.pocindex-kev 0.1.0 |
 | CVE List V5 | 已接入（批 2，DISCOVERED 待审核） | knowledge.cve-v5：2025+2026 窗口 144,449 条（release tag+commit+asset sha256 三重钉定）；新 parser `cvelist_v5_json`；2024 及更早回填另批 |
 | MITRE ATT&CK STIX | 已接入（批 2，DISCOVERED 待审核） | knowledge.attack-stix：706 active techniques（release v20.1 钉定）；parser `attack_stix_json` 复用 catalog_entry 免 schema 迁移；实体图 relation 另批 |
-| OWASP Cheat Sheets | 缺失 | CC-BY-SA-4.0，document_markdown 按篇切分（管线已由 PAT 子批打通） |
+| OWASP Cheat Sheets | 已接入（批 4，APPROVED） | knowledge.owasp-cheatsheets 0.1.0：142 篇 cheatsheets（commit f9bd7a92 钉定，CC-BY-SA-4.0），document_markdown |
 | SecLists | 缺失（资源面） | 走 resource/wordlist 体系，不做知识卡 |
 | PayloadsAllTheThings | 已接入（批 2，DISCOVERED 待审核） | knowledge.pat：142 篇 markdown 方法文档（commit 钉定），document_markdown 按相对路径条目化 |
 | Sigma | 缓引 | DRL 1.1 许可审查前置 |

@@ -315,8 +315,8 @@
     },
     {
       "source": "OWASP Cheat Sheets",
-      "verdict": "缺失",
-      "evidence": "CC-BY-SA-4.0；document_markdown 按篇切分即可（管线已由 PAT 子批打通）"
+      "verdict": "已接入（批 4，APPROVED）",
+      "evidence": "knowledge.owasp-cheatsheets 0.1.0：142 篇 cheatsheets（commit f9bd7a92 钉定，CC-BY-SA-4.0），document_markdown parser markdown_doc"
     },
     {
       "source": "SecLists",
@@ -342,12 +342,12 @@
   "active_plugins": [
     {
       "plugin_id": "knowledge.attack-stix",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "state": "ENABLED",
       "is_active": 1,
       "entries": 706,
       "review_status": {
-        "DISCOVERED": 706
+        "APPROVED": 706
       }
     },
     {
@@ -379,7 +379,7 @@
       "is_active": 1,
       "entries": 144449,
       "review_status": {
-        "DISCOVERED": 144449
+        "APPROVED": 144449
       }
     },
     {
@@ -394,13 +394,23 @@
       }
     },
     {
+      "plugin_id": "knowledge.owasp-cheatsheets",
+      "version": "0.1.0",
+      "state": "ENABLED",
+      "is_active": 1,
+      "entries": 142,
+      "review_status": {
+        "APPROVED": 142
+      }
+    },
+    {
       "plugin_id": "knowledge.pat",
       "version": "0.1.1",
       "state": "ENABLED",
       "is_active": 1,
       "entries": 142,
       "review_status": {
-        "DISCOVERED": 142
+        "APPROVED": 142
       }
     },
     {

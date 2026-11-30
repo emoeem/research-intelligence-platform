@@ -1,0 +1,47 @@
+{
+  "schema_version": "1",
+  "id": "knowledge.owasp-cheatsheets",
+  "name": "OWASP Cheat Sheet Series",
+  "version": "0.1.0",
+  "kind": "knowledge",
+  "description": "OWASP Cheat Sheet Series 应用安全实践指南（142 篇）：按文档摄取认证、会话、输入验证、密码学、API 安全、安全开发等防御与工程实践，只摄取 Markdown 正文，不摄取图片/脚本，不执行任何内容。",
+  "authors": ["OWASP Foundation and contributors"],
+  "homepage": "https://cheatsheetseries.owasp.org",
+  "license": "CC-BY-SA-4.0",
+  "source": {
+    "type": "local_dir",
+    "path": "target/owasp-package"
+  },
+  "compatibility": {"rip_core": ">=0.2.0, <1.0.0", "manifest_schema": ["1"]},
+  "context": {
+    "summary": "应用安全与防御知识源：Agent L2 命中后按需加载指南正文，用于安全开发建议、修复基线与检测思路；与攻击方法源互补，只作参考不作权威判定。",
+    "docs": "docs/knowledge-governance/ASSET-COVERAGE-GAP-2026-11-30.md"
+  },
+  "capabilities": [
+    {
+      "id": "knowledge-source.owasp-cheatsheets.guidance",
+      "type": "knowledge_source",
+      "entry": "README.md",
+      "summary": "cheatsheets/*.md 共 142 篇（commit f9bd7a92 钉定，CC-BY-SA-4.0）；document_markdown 按 docs/ 相对路径条目键；正文为安全实践指南文档。",
+      "provides": {
+        "corpus_id": "owasp-cheatsheets",
+        "content_kinds": ["document_markdown"],
+        "index": {"fts": true, "vector": false},
+        "parse_pipeline": "tool.rip.doc.parse",
+        "kinds": {
+          "document_markdown": {
+            "source_path": "docs",
+            "parser": "markdown_doc",
+            "license_policy": "metadata_only",
+            "max_entries": 2000,
+            "source_commit": "f9bd7a92563e79f8e2e5c5da727ca0929fe4cd89",
+            "description": "OWASP 指南 Markdown：H1 标题作条目名，正文入列供审核后进入统一检索；不含二进制与脚本文件。"
+          }
+        }
+      }
+    }
+  ],
+  "permissions": {"data_access": "ingest_via_api"},
+  "data_retention": {"ingested_policy": "retain_with_provenance", "persistent": []},
+  "dependencies": []
+}
