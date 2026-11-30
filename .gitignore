@@ -58,6 +58,12 @@ web/qa/visual/.run/
 web/test-results/
 web/playwright-report/
 
+# 仓库根层 test-results/：M4 检索评估与 qrel 批次的运行产物（审计 JSON/CSV/
+# Playwright 视觉矩阵截图目录）。属"非产物副作用"，docs/rip3/MA-4-TASK.md:81/:144
+# 与 docs/SESSION-HANDOFF.md:265/:279 明确要求保持未跟踪、由 git checkout 还原。
+# 只忽略仓库根这一层（带前导斜杠），不影响 scripts/ 或 crates/ 下的同名目录。
+/test-results/
+
 # 仓库根层 node_modules：web 的 npm 依赖只进 web/node_modules（web/.gitignore
 # 覆盖）；根层出现的是误跑 npx/vitest 落下的缓存目录（.vite/.vitest-cache），
 # 不属于任何交付物，不入库
