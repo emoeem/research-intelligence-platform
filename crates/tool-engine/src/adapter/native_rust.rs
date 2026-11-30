@@ -806,11 +806,79 @@ impl NativeRustAdapter {
                     ));
                 }
                 argv.push(v.to_string());
+            } else if token.contains("{{") {
+                // 混合 token（如 `-env:UserInstallation={{profile_uri}}`）：
+                // soffice 这类工具要求 flag 与值同 argv 元素（值前不可拆）。
+                // 仅做整 token 替换，槽位名必须是白名单字符串值，其余字节
+                // 原样保留；未闭合/未知槽位一律拒绝（不放行半替换形态）。
+                argv.push(Self::fill_mixed_token(token, input, ws)?);
             } else {
                 argv.push(token.clone());
             }
         }
         Ok(BuiltArgv { argv, staged })
+    }
+
+    /// 混合 argv token 的槽位填充（`前缀{{slot}}后缀`）：只替换 `{{name}}`
+    /// 形态的子串，name 取自 input 的字符串值（与整 token 槽位同一取值面），
+    /// `out_dir`/`tmp_dir` 走 Adapter 保留值。任何未闭合花括号、空槽位名或
+    /// 取值缺席都拒绝（fail-closed：不给 `{{` 留透传缺口）。
+    fn fill_mixed_token(
+        token: &str,
+        input: &Value,
+        ws: &NativeWorkspace,
+    ) -> Result<String, PreparingReject> {
+        let mut out = String::with_capacity(token.len() + 32);
+        let mut rest = token;
+        while let Some(start) = rest.find("{{") {
+            out.push_str(&rest[..start]);
+            let after = &rest[start + 2..];
+            let end = after.find("}}").ok_or_else(|| {
+                PreparingReject::policy(
+                    "NATIVE_ARGV_TEMPLATE_DENIED",
+                    format!("argv token {token:?} has an unterminated `{{{{` slot"),
+                )
+            })?;
+            let slot = &after[..end];
+            if slot.is_empty() {
+                return Err(PreparingReject::policy(
+                    "NATIVE_ARGV_TEMPLATE_DENIED",
+                    format!("argv token {token:?} has an empty slot name"),
+                ));
+            }
+            let value = match slot {
+            "out_dir" => ws.out_dir.display().to_string(),
+            "tmp_dir" => ws.tmp_dir.display().to_string(),
+            other => input
+                .get(other)
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    PreparingReject::policy(
+                        "NATIVE_ARGV_TEMPLATE_DENIED",
+                        format!(
+                            "argv slot {{{{{other}}}}} in token {token:?} requires string input.{other} (schema-validated parameter fill only)"
+                        ),
+                    )
+                })?
+                .to_string(),
+        };
+            if value.contains('\0') {
+                return Err(PreparingReject::policy(
+                    "NATIVE_ARGV_TEMPLATE_DENIED",
+                    format!("slot {slot} value carries NUL byte"),
+                ));
+            }
+            out.push_str(&value);
+            rest = &after[end + 2..];
+        }
+        if rest.contains("}}") {
+            return Err(PreparingReject::policy(
+                "NATIVE_ARGV_TEMPLATE_DENIED",
+                format!("argv token {token:?} has a stray `}}}}` without an opening `{{{{`"),
+            ));
+        }
+        out.push_str(rest);
+        Ok(out)
     }
 
     // -----------------------------------------------------------------
