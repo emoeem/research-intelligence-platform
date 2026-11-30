@@ -28,7 +28,7 @@ EXPECT_DOC_COUNT=""
 EXPECT_ATTACK_VERSION=""
 EXPECT_CVE_ACTIVE=""
 AS_JSON=0
-JOURNAL_WAIT_S=90
+JOURNAL_WAIT_S="${RP_INDEX_JOURNAL_WAIT_S:-90}"   # 可由环境缩短，便于测试超时面
 
 usage() { grep '^#   bash scripts' "${BASH_SOURCE[0]}" | sed 's/^#   //'; }
 die() { echo "REJECT: $*" >&2; exit 2; }
@@ -176,37 +176,44 @@ print_report() {
 }
 
 if (( AS_JSON == 1 )); then
+  # 传参不靠"猜前缀"：先给 smoke 行数 N，前 N 个是 smoke（"query|total"），
+  # 其后全部是 errors —— 否则一条不像 prefix 的失败信息会被静默吞掉。
   python3 - "$META_BUILT" "$META_DOCS" "$QUICK_CHECK" "$CVE_ACTIVE" \
             "$ATTACK_IN_INDEX" "$ATTACK_ACTIVE_PLUGIN" "$DB_MTIME" "$DB_SIZE" \
-            "$FAIL" "${SMOKE_ROWS[@]:-}" "${ERRS[@]:-}" <<'PY'
+            "$FAIL" "${#SMOKE_ROWS[@]}" \
+            "${SMOKE_ROWS[@]}" "${ERRS[@]}" <<'JSONEOF'
 import json, sys
-(built, docs, quick, cve, atk_idx, atk_plug, mtime, size, fail,
- *rest) = sys.argv[1:]
-smoke, errs = [], []
-for v in rest:
-    if not v or "|" not in v and not v.startswith(("attack-", "doc_", "quick", "cve", "smoke", "index")):
-        continue
-    if "|" in v:
-        k, t = v.split("|", 1)
-        smoke.append({"query": k, "total_matched": None if t == "-1" else int(t)})
-    else:
-        errs.append(v)
+
+argv = sys.argv[1:]
+(built, docs, quick, cve, atk_idx, atk_plug, mtime, size, fail, n_smoke) = argv[:10]
+rest = argv[10:]
+n_smoke = int(n_smoke)
+smoke_part, err_part = rest[:n_smoke], rest[n_smoke:]
+
+smoke = []
+for row in smoke_part:
+    k, _, t = row.partition("|")
+    smoke.append({"query": k, "total_matched": None if t == "-1" else int(t)})
+
+def as_int(v):
+    return int(v) if v.isdigit() else v
+
 print(json.dumps({
     "index": "rip-data/derived/curated-poc-search.db",
     "size_bytes": int(size),
     "mtime_utc": mtime,
     "built_at": built,
-    "doc_count": int(docs) if docs.isdigit() else docs,
+    "doc_count": as_int(docs),
     "quick_check": quick,
-    "cve_v5_active": int(cve) if cve.isdigit() else cve,
+    "cve_v5_active": as_int(cve),
     "attack_stix_in_index": atk_idx,
     "attack_stix_active_plugin": atk_plug,
     "attack_stix_drift": atk_idx != atk_plug and "-" not in (atk_idx, atk_plug),
     "smoke": smoke,
-    "failures": errs,
+    "failures": err_part,
     "result": "PASS" if fail == "0" else "FAIL",
 }, ensure_ascii=False))
-PY
+JSONEOF
 else
   print_report
 fi
