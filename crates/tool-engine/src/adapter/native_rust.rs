@@ -1904,3 +1904,89 @@ fn preparing_failed(
         transcript,
     })
 }
+
+#[cfg(test)]
+mod mixed_token_tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn ws() -> NativeWorkspace {
+        NativeWorkspace {
+            root: PathBuf::from("/r"),
+            in_dir: PathBuf::from("/r/in"),
+            out_dir: PathBuf::from("/r/out"),
+            tmp_dir: PathBuf::from("/r/tmp"),
+        }
+    }
+
+    #[test]
+    fn fills_slot_embedded_in_flag_value() {
+        let input = json!({"profile_uri": "file:///r/tmp/lo-profile"});
+        let got = NativeRustAdapter::fill_mixed_token(
+            "-env:UserInstallation={{profile_uri}}",
+            &input,
+            &ws(),
+        )
+        .expect("mixed token must resolve");
+        assert_eq!(got, "-env:UserInstallation=file:///r/tmp/lo-profile");
+    }
+
+    #[test]
+    fn fills_reserved_dirs_and_multiple_slots_in_one_token() {
+        let input = json!({"k": "v"});
+        let got =
+            NativeRustAdapter::fill_mixed_token("{{out_dir}}:{{tmp_dir}}:{{k}}", &input, &ws())
+                .expect("reserved slots resolve");
+        assert_eq!(got, "/r/out:/r/tmp:v");
+    }
+
+    #[test]
+    fn keeps_literal_text_around_slots() {
+        let input = json!({"a": "X"});
+        let got = NativeRustAdapter::fill_mixed_token("pre{{a}}post", &input, &ws()).unwrap();
+        assert_eq!(got, "preXpost");
+    }
+
+    #[test]
+    fn rejects_unterminated_slot() {
+        let e = NativeRustAdapter::fill_mixed_token("-env:X={{profile_uri", &json!({}), &ws())
+            .expect_err("unterminated must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+
+    #[test]
+    fn rejects_empty_slot_name() {
+        let e = NativeRustAdapter::fill_mixed_token("a={{}}", &json!({}), &ws())
+            .expect_err("empty slot must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+
+    #[test]
+    fn rejects_missing_input_value() {
+        let e = NativeRustAdapter::fill_mixed_token("-env:X={{nope}}", &json!({}), &ws())
+            .expect_err("absent value must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+
+    #[test]
+    fn rejects_non_string_input_value() {
+        let e = NativeRustAdapter::fill_mixed_token("-env:X={{n}}", &json!({"n": 3}), &ws())
+            .expect_err("non-string must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+
+    #[test]
+    fn rejects_stray_closing_braces() {
+        let e = NativeRustAdapter::fill_mixed_token("a}}b", &json!({}), &ws())
+            .expect_err("stray closing braces must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+
+    #[test]
+    fn rejects_nul_in_resolved_value() {
+        let e = NativeRustAdapter::fill_mixed_token("x={{v}}", &json!({"v": "a\u{0}b"}), &ws())
+            .expect_err("NUL must be denied");
+        assert!(format!("{e:?}").contains("NATIVE_ARGV_TEMPLATE_DENIED"));
+    }
+}
