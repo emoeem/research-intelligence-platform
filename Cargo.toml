@@ -14,6 +14,7 @@ members = [
     "crates/context-broker",
     "crates/plugin-registry",
     "crates/plugin-runtime",
+    "crates/plugin-orchestrator",
     "crates/agent-engine",
     "crates/research-engine",
     "crates/verification-engine",

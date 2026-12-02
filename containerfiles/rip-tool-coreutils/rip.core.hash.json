@@ -4,7 +4,7 @@
   "family": "utility",
   "runtime": {
     "type": "podman_host",
-    "image": "localhost/rip-tool-coreutils:latest@sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf",
+    "image": "localhost/rip-tool-coreutils:latest@sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9",
     "readonly_rootfs": true,
     "mounts": [
       {
@@ -54,14 +54,16 @@
   },
   "provenance": {
     "origin": "rip-native",
-    "source_repo": "containerfiles/rip-tool-coreutils（本仓库，自研纯标准库入口）",
+    "source_repo": "containerfiles/rip-tool-coreutils（本仓库；file_digest 使用 PyO3/Rust core_hash）",
     "license": "repo-internal",
-    "dependencies": [],
-    "image_digest": "sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf",
+    "dependencies": [
+      "Offline-bundled rip-core-hash PyO3 0.30.1 abi3 extension; RustCrypto md-5 0.11.0, sha1 0.11.0 and sha2 0.11.3 (all MIT OR Apache-2.0)."
+    ],
+    "image_digest": "sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9",
     "known_limits": [
       "md5/sha1 仅用于既有系统对账，不用于安全用途"
     ],
-    "tested": "P3-4 批次端到端实测（crates/tool-engine/tests/core_utils_e2e.rs：五 run 经 Gateway::dispatch 全链 + artifact sha256 对账 + 坏输入/截断负例）"
+    "tested": "rust-anything gate: 19/19 checks and 6/6 differential cases; core_utils_e2e: 3/3 tests, four hash algorithms through Gateway/Podman plus artifact/error regressions."
   },
   "context": {
     "summary": "Core Utilities：RIP Core Hash",
@@ -74,7 +76,7 @@
   "id": "rip.core.hash",
   "name": "RIP Core Hash",
   "version": "0.1.0",
-  "description": "Core Utilities Pack（计划 §14:776）：共用 coreutils 镜像与 core_tools.py 入口（argv op 分派），纯标准库，network.mode=none 纯本地变换：sha256/sha1/sha512/md5 文件摘要（与 artifact 表同算法可直接对账）",
+  "description": "Core Utilities Pack：file_digest 由 Rust/PyO3 以 1 MiB 分块实现 sha256/sha1/sha512/md5；Python 保留路径校验和错误信封，network.mode=none。",
   "input_schema": {
     "type": "object",
     "required": [

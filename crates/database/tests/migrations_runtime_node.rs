@@ -70,24 +70,25 @@ fn p2_4a_migrate_twice_no_diff_on_memory() {
         versions,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+            34,
         ],
-        "discover must see all current migrations 001..033 in order (including MA-1 026 caller/api_key 两表 and MA-2 027 caller 归属列与 caller_budget and WSW-4 028 fuzz 两表; 033 = KSE review history)"
+        "discover must see all current migrations 001..034 in order (including MA-1 026 caller/api_key 两表 and MA-2 027 caller 归属列与 caller_budget and WSW-4 028 fuzz 两表; 033 = KSE review history; 034 = source data-rights)"
     );
 
     let pool = open_memory_pool();
 
-    // 第一次：全链 001..033 落地，链尾 033_knowledge_source_review_log（007/008 落于链中段）。
+    // 第一次：全链 001..034 落地，链尾 034_knowledge_source_rights（007/008 落于链中段）。
     let first = migrate(&pool, &dir).unwrap();
     let last = first.last().expect("at least one migration applied");
     assert_eq!(
         (last.version, last.name.as_str()),
-        (33, "_knowledge_source_review_log"),
-        "first run must land 033 last"
+        (34, "_knowledge_source_rights"),
+        "first run must land 034 last"
     );
 
     let dump1 = schema_dump(&pool);
     let uv1 = user_version(&pool);
-    assert_eq!(uv1, 33, "user_version must be 33 after first run");
+    assert_eq!(uv1, 34, "user_version must be 34 after first run");
 
     // 第二次：执行器按 user_version 全跳过，零变更。
     let second = migrate(&pool, &dir).unwrap();

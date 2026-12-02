@@ -10,6 +10,7 @@ import {
 import { useApi } from "../lib/hooks";
 import { EmptyPanel, ErrorPanel, PageHeader, SkeletonPanel } from "../components/ui";
 import { formatDateTime } from "../lib/format";
+import { KnowledgeReviewView } from "./knowledge/KnowledgeReviewView";
 
 /** 知识库页（P5-6）：列表 + 关键词检索（/api/knowledge?q=，服务端 LIKE，
  *  q 为 keyword 别名）+ 详情侧栏（来源/元数据/正文摘要）。
@@ -1494,14 +1495,25 @@ function PocGovernanceView() {
 export function KnowledgePage() {
   const location = useLocation();
   const requestedView = new URLSearchParams(location.search).get("view");
-  const [view, setView] = useState<"platform" | "sources" | "pocs" | "governance">(() =>
-    requestedView === "sources" || requestedView === "pocs" || requestedView === "governance"
+  const [view, setView] = useState<
+    "platform" | "sources" | "pocs" | "governance" | "review"
+  >(() =>
+    requestedView === "sources" ||
+    requestedView === "pocs" ||
+    requestedView === "governance" ||
+    requestedView === "review"
       ? requestedView
       : "platform",
   );
   useEffect(() => {
     const next = new URLSearchParams(location.search).get("view");
-    if (next === "sources" || next === "pocs" || next === "governance") setView(next);
+    if (
+      next === "sources" ||
+      next === "pocs" ||
+      next === "governance" ||
+      next === "review"
+    )
+      setView(next);
   }, [location.search]);
   return (
     <div>
@@ -1540,6 +1552,14 @@ export function KnowledgePage() {
               >
                 {translateUi("POC 治理")}
               </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${view === "review" ? "btn-primary" : "btn-ghost"}`}
+                onClick={() => setView("review")}
+                data-testid="knowledge-review-tab"
+              >
+                {translateUi("知识闭环")}
+              </button>
             </div>
           </div>
         }
@@ -1550,6 +1570,8 @@ export function KnowledgePage() {
         <CuratedPocSearchView />
       ) : view === "governance" ? (
         <PocGovernanceView />
+      ) : view === "review" ? (
+        <KnowledgeReviewView />
       ) : (
         <PlatformKnowledgeView />
       )}

@@ -9,7 +9,7 @@
   "runtime": {
     "type": "native_rust",
     "binary": "/media/emo/code/pensting/research-platform/target/release/rp-plugin",
-    "binary_sha256": "36220934f54e4612ea3f59024d0ef7c2f695f0527280c1fa30e787b120449936",
+    "binary_sha256": "a19f194fa4f0adc71897ccbf7d869801ef6a7530bebf6278ff8ac1285e4ff4eb",
     "subcommand": "sync"
   },
   "input_schema": {
@@ -184,17 +184,17 @@
   },
   "provenance": {
     "origin": "rip-native",
-    "source_path": "crates/plugin-runtime/src/source_sync.rs",
+    "source_path": "crates/plugin-orchestrator/src/lib.rs",
     "license": "repo-internal",
     "dependencies": [
-      "rp-plugin 构建产物钉值：CARGO_TARGET_DIR=/home/emo/rt3-target cargo build --offline --release -p tool-engine -p plugin-runtime --bins → target/release/rp-plugin sha256_prefix 36220934f54e4612（2026-11-22 sha256sum 实测；crates/plugin-runtime bin 载体，自研在仓）"
+      "rp-plugin 构建产物钉值：cargo build --offline --release -p plugin-orchestrator --bin rp-plugin → target/release/rp-plugin sha256_prefix a19f194fa4f0adc7（2026-12-01 sha256sum 实测；CLI 与 STIX ToolRun 编排在 plugin-orchestrator，摄取/同步逻辑在 plugin-runtime）"
     ],
     "known_limits": [
       "不直写 SQLite：写面只有受控 Ingest API（SAVEPOINT dry-run）与 state 文件流水；候选映射走 resource-engine 受控方法",
       "max_seconds 不可中断摄取（同步调用），超限计入 limits_exceeded 部分失败报告",
       "浮动分支（pinned.kind 非 commit/tag/release）在 pin 前置闸拒绝，fail-fast 不触源"
     ],
-    "tested": "crates/plugin-runtime tests sk3_source_sync.rs（dry-run 零落盘/实跑幂等二跑 skipped=全量/浮动分支拒绝/限额部分失败/重试 attempts/幂等键跳过/候选映射）2026-11-12 本会话实测全绿"
+    "tested": "crates/plugin-runtime tests sk3_source_sync.rs（dry-run/幂等/浮动分支拒绝/限额/重试/候选映射）与 plugin-orchestrator tests stix_toolrun.rs（直接摄取和 source sync 共用 STIX ToolRun、无权时零派发）2026-12-01 实测全绿"
   },
   "context": {
     "summary": "知识插件受控同步（T1：update-check + ingest + 可选候选映射）",

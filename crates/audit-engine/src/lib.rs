@@ -47,6 +47,9 @@ pub mod plugin_actions {
     /// 更新检查（P10-2：mode=auto|manual，result=prompted|no_new_version|
     /// blocked；D10 门控留痕：非 official 自动提示被拒也 Emit）。
     pub const UPDATE_CHECK: &str = "plugin.update_check";
+    /// 来源级权利审核（STIX/P4：来源快照的 APPROVED/REJECTED/REVOKED
+    /// 判定与 storage_scope 落库，append-only 复审链同事务）。
+    pub const KNOWLEDGE_RIGHTS_REVIEW: &str = "plugin.knowledge.rights_review";
 }
 
 /// 审计引擎。

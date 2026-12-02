@@ -52,6 +52,17 @@ pub struct LoopConfig {
     pub workspace_id: String,
     /// 单次 run 的工具调用步数上限（护栏）。
     pub max_tool_calls: usize,
+    /// 执行期钉定用的规划器身份（P5）：`实现名/模式`，由受理面按实际装配的
+    /// 规划器填写。空串表示未声明——此时计划不进入钉定，而不是编一个名字。
+    pub planner_identity: String,
+    /// 执行位置（`host` / `container` / `mixed`），钉定面用。
+    pub execution_mode: String,
+    /// 容器镜像摘要（container/mixed 时由受理面给出）。
+    pub container_digest: Option<String>,
+    /// 运行时身份文本（编译器/运行时版本等），钉定面用。
+    pub runtime_identity: Option<String>,
+    /// 工作流定义版本（经 workflow agent 节点派发时由工作流面给出）。
+    pub workflow_definition_version: Option<String>,
 }
 
 impl Default for LoopConfig {
@@ -59,6 +70,11 @@ impl Default for LoopConfig {
         Self {
             workspace_id: "ws-default".to_string(),
             max_tool_calls: 4,
+            planner_identity: String::new(),
+            execution_mode: "host".to_string(),
+            container_digest: None,
+            runtime_identity: None,
+            workflow_definition_version: None,
         }
     }
 }
@@ -243,6 +259,9 @@ pub struct RunReport {
     /// 前后值/digest/确定性摘要/落库 memory_id；折叠默认关为空数组——
     /// 折叠只改规划器可见投影面，[`RunReport::steps`] 全量不缩水，红线 5）。
     pub fold_events: Vec<FoldEvent>,
+    /// 执行期钉定（P5）：这次运行真实可观测的身份面。缺项如实为空，
+    /// 由消费方（rp-manifest pin / 评估器）自行判定完备性。
+    pub pins: crate::pins::ExecutionPins,
 }
 
 /// 内部驱动参数（run / resume 共用执行尾；区别只在历史续接与起始轮次）。
@@ -1490,6 +1509,10 @@ impl AgentLoop {
             }
         }
 
+        // 执行期钉定（P5）：这里的每一项都来自本次运行真实发生的事，
+        // 缺的留空——采集器不发明值。
+        let pins = self.build_pins(&p, &self.config, &steps, &applied_folds);
+
         Ok(RunReport {
             run_id: p.run_id_str.to_string(),
             trace_id: p.trace_id.clone(),
@@ -1510,7 +1533,75 @@ impl AgentLoop {
             research_memory_id,
             resumed_steps: if p.resumed { p.history.len() } else { 0 },
             fold_events: applied_folds.iter().map(|f| f.event.clone()).collect(),
+            pins,
         })
+    }
+
+    /// 组装执行期钉定（P5）。
+    ///
+    /// 只钉**发生过**的事：目标文本、规划器身份、真正执行过的工具、步骤轨迹。
+    /// 没有执行就没有轨迹摘要；没有声明规划器就不写规划器版本。空值进
+    /// `missing_fields`，让评估器如实报 INCOMPLETE，而不是让一个默认值冒充证据。
+    fn build_pins(
+        &self,
+        p: &DriveParams<'_>,
+        cfg: &LoopConfig,
+        steps: &[StepRecord],
+        folds: &[AppliedFold],
+    ) -> crate::pins::ExecutionPins {
+        let mut pins = crate::pins::ExecutionPins::from_goal(&p.goal, &cfg.execution_mode);
+        if !cfg.planner_identity.trim().is_empty() {
+            let (implementation, mode) = cfg
+                .planner_identity
+                .split_once('/')
+                .unwrap_or((cfg.planner_identity.as_str(), "default"));
+            pins = pins.with_planner(implementation, mode);
+        }
+        // 工具面：只收 SUCCEEDED 之外的也算「执行过」——只要真的提交到了
+        // tool_run 就有身份。二进制摘要缺失时不补假摘要（caller 可后续补记）。
+        let executed: Vec<(String, String, Option<String>)> = steps
+            .iter()
+            .map(|step| (step.tool_id.clone(), step.tool_version.clone(), None))
+            .collect();
+        pins = pins.with_executed_tools(executed);
+
+        // 轨迹：步骤序列 + 折叠事件一起构成「这次怎么跑的」。
+        if !steps.is_empty() {
+            let trace = json!({
+                "steps": steps
+                    .iter()
+                    .map(|step| json!({
+                        "tool_id": step.tool_id,
+                        "tool_version": step.tool_version,
+                        "tool_run_id": step.tool_run_id,
+                        "status": step.status,
+                        "artifact_id": step.artifact_id,
+                        "evidence_id": step.evidence_id,
+                        "content_hash": step.content_hash,
+                    }))
+                    .collect::<Vec<_>>(),
+                "folds": folds
+                    .iter()
+                    .map(|fold| json!({
+                        "rounds": [fold.event.rounds[0], fold.event.rounds[1]],
+                        "steps_folded": fold.event.steps_folded,
+                        "digest": fold.event.digest,
+                    }))
+                    .collect::<Vec<_>>(),
+            });
+            pins = pins.with_trace(&trace);
+        }
+
+        if let Some(workflow) = cfg.workflow_definition_version.as_deref() {
+            if !workflow.trim().is_empty() {
+                pins.workflow_definition_version = Some(workflow.to_string());
+            }
+        }
+        pins.with_runtime(
+            cfg.runtime_identity.as_deref(),
+            cfg.container_digest.as_deref(),
+            None,
+        )
     }
 
     /// 折叠行落 agent_task_memory（CB-1 D1：013 记忆面既有表零迁移；memory_id

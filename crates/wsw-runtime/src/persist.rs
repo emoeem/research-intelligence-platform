@@ -906,16 +906,16 @@ fn validate_send_state(state: &str) -> Result<(), DbError> {
 }
 
 impl PersistStore {
-    /// 链尾水位断言（迁移后调用面；user_version 必须 = 当前链尾，KSE review history 迁移后为 33）。
+    /// 链尾水位断言（迁移后调用面；user_version 必须 = 当前链尾，来源级数据权利迁移后为 34）。
     /// 方法名去数字收口（原 assert_watermark_25 名 25 断言 27 双漂移既有债，
     /// WSW-4-TASK A13/S3 裁决改名；随链尾演进仅更新断言值）。
     pub fn assert_watermark(&self) -> DbResult<()> {
         let v: i64 = self
             .pool
             .with_conn(|conn| conn.query_row("PRAGMA user_version", [], |r| r.get(0)))?;
-        if v != 33 {
+        if v != 34 {
             return Err(DbError::Validation(format!(
-                "033 chain head expected user_version=33, got {v}"
+                "034 chain head expected user_version=34, got {v}"
             )));
         }
         Ok(())

@@ -10,8 +10,8 @@
 op 分派（P3-4）：五 Manifest 共用本镜像与入口，op 取容器 argv[1]（各 Manifest
 runtime.entrypoint 第三位：file_meta/hash/compress/convert/validate），input 即
 该 op 的参数对象；兼容旧形态 input.tool + input.args（无 argv 时）。
-- file_meta  路径元数据 + magic 字节嗅探类型（hashlib/tarfile 标准库）。
-- hash       sha256/sha1/sha512/md5 文件摘要（1 MiB 分块）。
+- file_meta  路径元数据 + magic 字节嗅探类型（tarfile 标准库）。
+- hash       sha256/sha1/sha512/md5 文件摘要（Rust/PyO3，1 MiB 分块）。
 - compress   gzip/gunzip/tar/untar（gzip + tarfile；untar 用 filter="data"
              防绝对路径与 .. 穿越，Python 3.12 原生支持）。
 - convert    json 与 csv 互转的受限矩阵（json + csv 标准库；json 侧要求
@@ -95,7 +95,14 @@ def _out_name(raw, fallback):
 
 
 def sha256_of(path):
-    digest = hashlib.sha256()
+    return file_digest(path, "sha256")
+
+
+def file_digest(path, algorithm):
+    """Hash a file with one of the pack's explicitly supported algorithms."""
+    if algorithm not in HASH_ALGOS:
+        raise ValueError(f"algorithm not allowed: {algorithm!r} (one of {HASH_ALGOS})")
+    digest = hashlib.new(algorithm)
     with open(path, "rb") as fh:
         while True:
             block = fh.read(CHUNK)
@@ -149,17 +156,10 @@ def action_hash(args):
     algo = args.get("algorithm", "sha256")
     if algo not in HASH_ALGOS:
         raise ValueError(f"algorithm not allowed: {algo!r} (one of {HASH_ALGOS})")
-    digest = hashlib.new(algo)
-    with open(path, "rb") as fh:
-        while True:
-            block = fh.read(CHUNK)
-            if not block:
-                break
-            digest.update(block)
     return {
         "name": os.path.basename(path),
         "algorithm": algo,
-        "digest": digest.hexdigest(),
+        "digest": file_digest(path, algo),
         "size_bytes": os.path.getsize(path),
     }
 
@@ -421,5 +421,33 @@ def main() -> int:
     return 0
 
 
+# >>> rust-anything: rip-core-hash is on. `rust-anything disable ../../rust/rip-core-hash` removes this block.
+def _rust_anything_rip_core_hash():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_RIP_CORE_HASH") == "original":
+        return
+    at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rust/rip-core-hash/python"))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("rip_core_hash")
+    finally:
+        sys.path.remove(at)
+    original = globals()["file_digest"]
+
+    def file_digest(path, algorithm):
+        # Keep Python semantics for direct callers outside the string-based Tool contract.
+        if not isinstance(path, str) or not isinstance(algorithm, str):
+            return original(path, algorithm)
+        return native.file_digest(path, algorithm)
+
+    file_digest.__name__ = original.__name__
+    file_digest.__doc__ = original.__doc__
+    globals()["file_digest"] = file_digest
+
+
+_rust_anything_rip_core_hash()
+del _rust_anything_rip_core_hash
+# <<< rust-anything: rip-core-hash
 if __name__ == "__main__":
     sys.exit(main())

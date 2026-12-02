@@ -648,7 +648,10 @@ fn main() {
                 &ctx.pool,
                 &manifest,
                 Path::new(&package_dir),
-                &plugin_runtime::IngestOptions { dry_run },
+                &plugin_runtime::IngestOptions {
+                    dry_run,
+                    attack_stix_bundle: None,
+                },
             )
             .unwrap_or_else(|e| die(e));
             // SK-1：摄取动作审计（dry-run 亦留痕，KNOWLEDGE_INGEST 词形）。

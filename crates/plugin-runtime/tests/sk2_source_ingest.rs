@@ -136,7 +136,10 @@ fn sk2_three_sources_ingest_counts_reconcile_and_idempotence() {
             &pool,
             &manifest,
             &pkg,
-            &IngestOptions { dry_run: true },
+            &IngestOptions {
+                dry_run: true,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(

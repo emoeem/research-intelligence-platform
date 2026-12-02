@@ -106,8 +106,9 @@ fn p4_1_migrate_twice_no_diff_on_dev_copy() {
         versions,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+            34,
         ],
-        "discover must see all current migrations 001..033 in order (including MA-1 026 caller/api_key 两表 and MA-2 027 caller 归属列与 caller_budget and WSW-4 028 fuzz 两表; 033 = KSE review history)"
+        "discover must see all current migrations 001..034 in order (including MA-1 026 caller/api_key 两表 and MA-2 027 caller 归属列与 caller_budget and WSW-4 028 fuzz 两表; 033 = KSE review history; 034 = source data-rights)"
     );
 
     reset_dev_copy();
@@ -153,16 +154,17 @@ fn p4_1_migrate_twice_no_diff_on_dev_copy() {
             (31, "_research_projects_assets".to_string()),
             (32, "_nuclei_template_kind".to_string()),
             (33, "_knowledge_source_review_log".to_string()),
+            (34, "_knowledge_source_rights".to_string()),
         ],
-        "first run must apply exactly 001..033"
+        "first run must apply exactly 001..034"
     );
 
     let dump1 = schema_dump(&pool);
     let uv1 = user_version(&pool);
     let sv1 = schema_version_rows(&pool);
     assert_eq!(
-        uv1, 33,
-        "user_version must be 33 after first run (chain tail 033)"
+        uv1, 34,
+        "user_version must be 34 after first run (chain tail 034)"
     );
     assert!(
         sv1.iter()

@@ -6,17 +6,19 @@
 #   （podman images --digests 实测 sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54），
 #   构建全程离线可用；基础镜像更换须重新对账并按 containerfiles/README.md
 #   digest 台账流程重取同步。
-# 构建命令（宿主机零安装，镜像属运行时数据，ADR §3.2 口径）：
-#   podman build -t localhost/rip-tool-coreutils -f containerfiles/rip-tool-coreutils/Containerfile containerfiles/rip-tool-coreutils/
+# 构建命令：bash containerfiles/rip-tool-coreutils/build.sh（Rust 扩展原生构建；
+#   镜像构建仍离线，镜像属运行时数据，ADR §3.2 口径）。
 # 约束落点：非 root 用户与 --userns=keep-id 在运行期由 Adapter 注入
 #   （Config.User 实测自动置为宿主 uid:gid），本文件不设 USER 指令以免与
 #   keep-id 语义叠加（rip-tool-base 同款）。
-# 工具本体：core_tools.py，五工具共用入口（filemeta/hash/compress/convert/
-#   data），Python 纯标准库（hashlib/gzip/tarfile/json/csv），镜像内零包安装、
-#   零第三方依赖；network.mode=none 纯本地变换（T2 面）。
+# 工具本体：core_tools.py，五工具共用入口；file_digest 使用 Rust/PyO3，
+#   路径边界、错误信封和其余操作保留 Python；network.mode=none 纯本地变换（T2 面）。
 FROM docker.io/library/python:3.12-slim@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54
 
 COPY core_tools.py /app/core_tools.py
+COPY native/rip_core_hash /rust/rip-core-hash/python/rip_core_hash
+
+RUN PYTHONPATH=/rust/rip-core-hash/python python3 -c 'import hashlib, tempfile; from rip_core_hash import file_digest; f = tempfile.NamedTemporaryFile(); f.write(b"rip-core-hash"); f.flush(); assert file_digest(f.name, "sha256") == hashlib.sha256(b"rip-core-hash").hexdigest()'
 
 # 任务目录挂载点（Adapter 只挂载 workspaces/<run_id> 之下的 in/out，
 # 计划 §5.4「只挂载当前任务所需输入和输出目录」；/tmp 由 --tmpfs 提供）。

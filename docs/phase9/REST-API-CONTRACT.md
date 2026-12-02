@@ -117,7 +117,8 @@
 | GET | /api/resources | 资源库读面 | Bearer |
 | GET | /api/reviews | 评审队列读面 | Bearer |
 | GET | /api/review-batches | 批次审核统计与决策计数（rip_platform） | Bearer |
-| GET | /api/tasks | 任务列表 | Bearer |
+| GET | /api/tasks | RTIS 源任务与只读导入镜像合并列表（?task_id=详情） | Bearer |
+| POST | /api/tasks | 经 RTIS CLI 创建任务；只记录目标与资产声明，不启动扫描 | Bearer（强制） |
 | GET | /api/projects | 独立研究项目列表（workspace/status/q/limit） | Bearer |
 | GET | /api/projects/<project_id> | 独立项目详情 | Bearer |
 | GET | /api/research/assets | 独立研究资产列表（workspace/type/q/limit） | Bearer |
@@ -166,6 +167,7 @@ Knowledge Ingestion 请求的来源可为 `{ "kind":"research_report","report_id
 ## 十、写面响应语义
 
 - run 受理：`{"result":"accepted","action":"run","run_id":"wfr-...","correlation_id":"<run_id>","pid":...,"log":...,"status_query":"/api/workflow-runs?id=..."}`（受理即返回，run 异步执行）。
+- Research Task create: authenticated `POST /api/tasks` accepts `objective` (required), optional `target`, `task_type` (`recon|vuln|exploit|internal|full`), and `authorized_assets` / `excluded_assets` arrays. It delegates to `rtis.py task new`; the RTIS task files remain authoritative and `research_task` is never directly written. `GET /api/tasks` merges the live RTIS list with its imported SQLite projection, preferring RTIS rows for duplicate IDs. Creation records declarations only and does not approve scope or dispatch tools.
 - retry：`new_run_id` 承载新 run，`correlation_id` = 新 run_id。
 - put：`{"result":"put","workflow_id":...,"version":<存储侧递增>,"nodes":...,"edges":...,"status_query":...}`。
 - pause：同步返回 `result=pause-requested`（请求位 consume-on-observe，018 控制行）。

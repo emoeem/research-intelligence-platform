@@ -32,6 +32,8 @@ pub mod maintenance;
 pub mod object_store;
 pub mod parser;
 pub mod report_repo;
+pub mod run_manifest;
+pub mod run_pins;
 pub mod search;
 pub mod search_cache;
 

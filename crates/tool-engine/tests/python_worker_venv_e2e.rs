@@ -95,6 +95,7 @@ fn parity_adapter(
             "WORKER_CACHE_DIR".to_string(),
             unique_dir("cache").to_string_lossy().to_string(),
         )],
+        inherit_environment: true,
         handshake_timeout: Duration::from_secs(10),
         venv_config: venv,
         venv_identity: None,
@@ -174,7 +175,9 @@ fn python_worker_venv_criterion1_lock_integrity_rust_mirror() {
     let in_text = fs::read_to_string(repo_root().join("workers/python/requirements.in")).unwrap();
     let lock_text =
         fs::read_to_string(repo_root().join("workers/python/requirements.lock.txt")).unwrap();
-    // .in 直接依赖钉定集 = numpy/onnxruntime/tokenizers
+    // .in 直接依赖钉定集 = numpy/onnxruntime/tokenizers/stix2
+    // （stix2 3.0.2 为 P4 STIX 解码 Worker 的唯一新增直接依赖，随
+    // workers/python/stix_decoder_worker.py 与 interop worker 一同钉定。）
     let in_pins: Vec<(String, String)> = in_text
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#') && l.contains("=="))
@@ -185,7 +188,7 @@ fn python_worker_venv_criterion1_lock_integrity_rust_mirror() {
         .collect();
     assert_eq!(
         in_pins.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-        vec!["numpy", "onnxruntime", "tokenizers"]
+        vec!["numpy", "onnxruntime", "tokenizers", "stix2"]
     );
     // lock 包行解析（包行 name==version 带续行反斜杠；续行含 --hash=sha256:）
     let mut packages: Vec<(String, String, usize)> = Vec::new();
@@ -460,6 +463,7 @@ fn parity_adapter_with_identity(
             "WORKER_CACHE_DIR".to_string(),
             unique_dir("cache").to_string_lossy().to_string(),
         )],
+        inherit_environment: true,
         handshake_timeout: Duration::from_secs(10),
         venv_config: Some(venv),
         venv_identity: Some(identity),

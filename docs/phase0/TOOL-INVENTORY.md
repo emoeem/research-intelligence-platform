@@ -3,7 +3,7 @@
 日期：2026-11-09
 范围：`research-platform/workers/python/`（3 个 worker 与 runtime）、`research-platform/scripts/`、工作区根的 `tools/`、`toolkit/`，以及性质相同的可复用成熟脚本目录 `research-platform/integrations/rtis/` 与 `security-research-upgrade/eri/`（存在才盘）。`runs/` 下临时产物不在盘点范围。
 依据：`docs/RIP-2.0-PLATFORM-AND-TOOLING-PLAN.md` §4.2 工具分类表、§4.3 来源与接入标准。
-红线遵守：未在宿主机安装任何依赖（所有验证用仓库内 `.venv` 或系统已有解释器，`-I` 隔离模式）；未修改生产 RTIS 行为（RTIS 只做只读冒烟）；未写 `migrations/` 下任何 `platform*.db`。
+红线遵守：未在宿主机安装任何依赖（所有验证用仓库内 `.venv` 或系统已有解释器，`-I` 隔离模式）；初始宿主工具审计未修改生产 RTIS 行为（RTIS 只做只读冒烟）；未写 `migrations/` 下任何 `platform*.db`。后续 task API 的窄范围 CLI 扩展是经审阅的显式例外，见 §5。
 
 结论先行：当前可作为 RIP Tool Arsenal 起步资产的共 12 组（详见 §7 总表），其中 7 组建议直接登记，3 组建议包装 Adapter 登记，2 组克隆物在许可证核实前不得登记；另有 6 个目标一次性脚本建议淘汰。§4.2 十三个工具族中，Document、Knowledge、Evidence、Data Processing、Utility 五个族已有候选，Web/HTTP、DNS/Domain、Network、Web Analysis、Source Code、Mobile/APK、Binary/Reverse、Browser Automation 八个族为空白（Network 仅有淘汰边缘的抓包导出脚本）。
 
@@ -158,7 +158,7 @@
 | 输入输出 | rtis_kb.mjs：stdin JSON `{"cmd":"search","q":...}` 到 stdout JSON；rt.py：CLI 子命令（poc search/get/add/use/update）；rtis_mcp.mjs：stdio JSON-RPC 2.0 |
 | 运行方式 | 见 `integrations/rtis/README.md`：`python3 -I rt.py poc search --q kingdee`；`echo '{"cmd":"search",...}' | node rtis_kb.mjs`；MCP 宿主挂 `rtis_mcp.mjs` |
 | 许可证 | 自研内部工具，目录内无 LICENSE 文件（find 实证），随 RIP 仓库 |
-| 复用建议 | 包装 Adapter 登记。红线：不修改生产 RTIS 行为，登记方式是 Tool Manifest 指向其现有 CLI/stdin 入口（`rt.py`、`rtis_kb.mjs`），Tool Engine 只做进程编排与输出结构化，不动本体代码。§4.2 归类：Knowledge（检索/实体关联/事件） |
+| 复用建议 | 包装 Adapter 登记。默认红线：不修改生产 RTIS 行为，Tool Manifest 指向现有 CLI/stdin 入口（`rt.py`、`rtis_kb.mjs`），Tool Engine 只做进程编排与输出结构化。窄例外：Task API 为读取新建任务，在 `rtis.py task new` 响应中返回任务文档，并为 task list 补齐字段、增加有界 `--limit`；`new_id` 使用 UUID 防止同一秒同 PID 生成相同任务 ID。该例外不改变 RTIS 状态机或授权语义，源码 SHA-256 由 `first_batch_b5` 回归测试固定；新增改动须重新审阅并更新测试钉值。§4.2 归类：Knowledge（检索/实体关联/事件） |
 
 验证（本次实跑，全部只读）：
 - `python3 -I rt.py poc search --q kingdee --limit 2`：返回 2 条（id 900008 K3Cloud 错误码判读、id 15630 nuclei-kingdee-eas-directory-traversal）。

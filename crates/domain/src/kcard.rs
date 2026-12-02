@@ -115,11 +115,29 @@ pub enum KnowledgeEntityType {
     Evidence,
     /// Versioned Skill definition; the Skill body remains in its owning registry.
     Skill,
+    /// Versioned workflow definition identity.
+    Workflow,
+    /// Deterministic verification rule identity.
+    VerificationRule,
+    /// MITRE ATT&CK technique identity (Txxxx[.xxx]).
+    AttackPattern,
+    /// Malware family or instance identity.
+    Malware,
+    /// Threat actor / intrusion set identity.
+    ThreatActor,
+    /// Indicator identity (pattern-based observable).
+    Indicator,
+    /// Defensive course of action identity.
+    CourseOfAction,
+    /// Campaign identity.
+    Campaign,
+    /// Detection strategy identity.
+    DetectionStrategy,
 }
 
 impl KnowledgeEntityType {
     /// All stable entity type values.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 17] = [
         Self::KnowledgeCard,
         Self::Vulnerability,
         Self::DetectionTemplate,
@@ -128,6 +146,15 @@ impl KnowledgeEntityType {
         Self::TechnicalDocument,
         Self::Evidence,
         Self::Skill,
+        Self::Workflow,
+        Self::VerificationRule,
+        Self::AttackPattern,
+        Self::Malware,
+        Self::ThreatActor,
+        Self::Indicator,
+        Self::CourseOfAction,
+        Self::Campaign,
+        Self::DetectionStrategy,
     ];
 
     /// Persisted vocabulary value.
@@ -141,6 +168,15 @@ impl KnowledgeEntityType {
             Self::TechnicalDocument => "technical_document",
             Self::Evidence => "evidence",
             Self::Skill => "skill",
+            Self::Workflow => "workflow",
+            Self::VerificationRule => "verification_rule",
+            Self::AttackPattern => "attack_pattern",
+            Self::Malware => "malware",
+            Self::ThreatActor => "threat_actor",
+            Self::Indicator => "indicator",
+            Self::CourseOfAction => "course_of_action",
+            Self::Campaign => "campaign",
+            Self::DetectionStrategy => "detection_strategy",
         }
     }
 
@@ -335,11 +371,15 @@ pub enum RelationType {
     UsesTool,
     /// 验证。
     Validates,
+    /// 使用（泛化 USES；目标非 SecurityTool 时使用）。
+    Uses,
+    /// 子技术归属（ATT&CK sub-technique → parent technique）。
+    SubtechniqueOf,
 }
 
 impl RelationType {
     /// All persisted relation types.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::SameContent,
         Self::NearDuplicate,
         Self::RelatedTo,
@@ -357,6 +397,8 @@ impl RelationType {
         Self::MitigatedBy,
         Self::UsesTool,
         Self::Validates,
+        Self::Uses,
+        Self::SubtechniqueOf,
     ];
 
     /// 存储词形（V0004 CHECK 域同词值）。
@@ -379,6 +421,8 @@ impl RelationType {
             Self::MitigatedBy => "MITIGATED_BY",
             Self::UsesTool => "USES_TOOL",
             Self::Validates => "VALIDATES",
+            Self::Uses => "USES",
+            Self::SubtechniqueOf => "SUBTECHNIQUE_OF",
         }
     }
 

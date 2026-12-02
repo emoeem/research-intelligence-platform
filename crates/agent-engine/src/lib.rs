@@ -41,6 +41,7 @@ pub mod error;
 pub mod evidence;
 pub mod llm_planner;
 pub mod memory;
+pub mod pins;
 pub mod state;
 pub mod store;
 pub mod tool_link;

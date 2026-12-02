@@ -394,6 +394,16 @@ fn rule1_structural(manifest: &Value) -> Result<(String, String), RegistryError>
             "runtime.type {rtype:?} not in vocabulary (D-TC-01)"
         )));
     }
+    if let Some(scope) = runtime.get("dispatch_scope") {
+        let scope = scope
+            .as_str()
+            .ok_or_else(|| err1("runtime.dispatch_scope must be a string".to_string()))?;
+        if !matches!(scope, "direct" | "orchestrator_only") {
+            return Err(err1(format!(
+                "runtime.dispatch_scope {scope:?} not direct/orchestrator_only"
+            )));
+        }
+    }
 
     // resources 形状与域值
     let resources = req_obj(obj, "resources").map_err(err1)?;
@@ -1377,6 +1387,16 @@ mod tests {
         assert_eq!(vm.id, "rip.test.min");
         assert_eq!(vm.version, "0.1.0");
         assert_eq!(vm.content_hash.len(), 64);
+    }
+
+    #[test]
+    fn orchestrator_only_dispatch_scope_is_validated() {
+        let mut manifest = minimal_valid_manifest();
+        manifest["runtime"]["dispatch_scope"] = json!("orchestrator_only");
+        assert!(validate_static(&manifest, &Options::default()).is_ok());
+
+        manifest["runtime"]["dispatch_scope"] = json!("unknown");
+        assert!(validate_static(&manifest, &Options::default()).is_err());
     }
 
     #[test]

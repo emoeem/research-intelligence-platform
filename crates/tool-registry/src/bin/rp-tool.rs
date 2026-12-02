@@ -297,9 +297,20 @@ fn run_via_mcp(command: &str, flag_value: &dyn Fn(&str) -> Option<String>) -> ! 
         );
     }
 
-    // 一次性握手令牌（禁止匿名纪律由 MCP 握手鉴权承载；token 只经环境变量
-    // 进子进程，不落盘不回显）。
-    let token = ephemeral_token();
+    // 握手令牌（禁止匿名纪律由 MCP 握手鉴权承载；token 只经环境变量进子进程，
+    // 不落盘不回显）。
+    //
+    // MA-4（D5② 归属链修补 2026-12-01）：`RP_TOOL_CALLER_TOKEN` 在场时直接透传
+    // 宿主已鉴权的 bearer key —— rp-mcp 用同一令牌 `sha256 → api_key JOIN
+    // caller` 解析出真实 caller（rp_server.py `_rp_tool_run_json` 早已注入该
+    // 变量，此前无消费者，rp-mcp 只能看到本进程现造的一次性令牌 → 解析必空 →
+    // tool_run.caller_id 恒 NULL）。缺失时回退一次性令牌：直调 rp-tool 的
+    // CLI 场景无归属可署名，行内 caller_id 维持 NULL 是诚实值，不伪造。
+    let token = std::env::var("RP_TOOL_CALLER_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(ephemeral_token);
     let mut cmd = Command::new(&mcp_bin);
     cmd.env("RP_MCP_TOKEN", token)
         .env("RP_RUN_DB", &db)

@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "source": "RT-0.5-C-CAPABILITY-CATALOG.md §3 十六条 2026-11-18 只读实测转录（docs/phase0/RT-1-TASK.md S3；RT-1 ADR D2 种子纪律：只录实测值，fingerprint 不预生成、不编造，C §5.1:269）",
+  "source": "RT-0.5-C-CAPABILITY-CATALOG.md §3 十六条 2026-11-18 只读实测转录；security.trivy 与 security.semgrep 为 2026-12-01 宿主实测增补（docs/phase0/RT-1-TASK.md S3；RT-1 ADR D2 种子纪律：只录实测值，fingerprint 不预生成、不编造，C §5.1:269）",
   "entries": [
     {
       "capability_id": "media.ffmpeg",
@@ -1028,6 +1028,104 @@
         "notes": [
           "Perl 脚本形态，指纹审计覆盖脚本文件本体（C §3.16:237）",
           "元数据读取面对不可信文件的解析漏洞暴露面真实存在 → 不明来源文件按隔离路由；输出上限约束（某些格式元数据可膨胀，C §3.16:238）"
+        ]
+      },
+      "search_name": null
+    },
+    {
+      "capability_id": "security.trivy",
+      "provider": "Aqua Security Trivy",
+      "executable_path": "/usr/bin/trivy",
+      "version": {
+        "normalized": "0.76.2",
+        "raw": "Version: 0.76.2"
+      },
+      "binary_identity": {
+        "sha256_prefix": "4f285f999767068e",
+        "sha256_full": "4f285f999767068ece9be5a5d1dd3eabd8c523c632d0c185b13a194c637e7e4e",
+        "file_type": "elf-pie",
+        "owner_mode": "root:root 755",
+        "wrapper_target": null
+      },
+      "package_provenance": {
+        "pacman": {
+          "name": "trivy",
+          "version": "0.76.2-1.1"
+        }
+      },
+      "capabilities": [
+        {
+          "kind": "format",
+          "name": "offline-dockerfile-misconfiguration-scan",
+          "flags": []
+        }
+      ],
+      "status": "available",
+      "probe_timestamp": "2026-12-01",
+      "constraints": [
+        {
+          "code": "probe_scope_partial",
+          "detail": "仅将离线 Dockerfile 配置扫描登记为可用能力；漏洞数据库扫描、自动规则更新及其他 Trivy scanner 不属于此 Manifest"
+        }
+      ],
+      "security_profile": {
+        "allowed_call_modes": [
+          "restricted_native_subprocess",
+          "isolated_container"
+        ],
+        "max_input_risk": "trusted_low_risk",
+        "notes": [
+          "调用仅处理任务 in/ 内暂存的本地配置文件，禁用规则更新与遥测；network:none 是调用策略声明而非 OS 级网络沙箱，不可信配置应由隔离容器处理"
+        ]
+      },
+      "search_name": null
+    },
+    {
+      "capability_id": "security.semgrep",
+      "provider": "Semgrep OSS via uv",
+      "executable_path": "/media/emo/code/pensting/research-platform/target/debug/rip-semgrep-guard",
+      "version": {
+        "normalized": "1.187.0",
+        "raw": "Semgrep 1.187.0; native guard 0.1.0"
+      },
+      "binary_identity": {
+        "sha256_prefix": "085851e20747a688",
+        "sha256_full": "085851e20747a688aeb70e5c6bd1ecf2bf12ae439544392ade5241d65f8871a0",
+        "file_type": "elf-pie",
+        "owner_mode": "emo:emo 755",
+        "wrapper_target": null
+      },
+      "package_provenance": {
+        "uv": {
+          "name": "semgrep",
+          "version": "1.187.0",
+          "license": "LGPL-2.1-or-later",
+          "environment_sha256": "96e786424ffcb94eb63b0cd284475e728b5a54afa8bf6f28d68715b6e5a5b280"
+        }
+      },
+      "capabilities": [
+        {
+          "kind": "format",
+          "name": "offline-single-file-python-static-analysis",
+          "flags": []
+        }
+      ],
+      "status": "available",
+      "probe_timestamp": "2026-12-01",
+      "constraints": [
+        {
+          "code": "probe_scope_partial",
+          "detail": "仅允许仓库本地 rules.yml、一个 ToolRun in/ 内不超过 5 MB 的 Python 文件；guard 在每次执行时验证 Semgrep uv tool 与完整 Python 运行时树指纹"
+        }
+      ],
+      "security_profile": {
+        "allowed_call_modes": [
+          "restricted_native_subprocess",
+          "isolated_container"
+        ],
+        "max_input_risk": "trusted_low_risk",
+        "notes": [
+          "不执行被分析代码；没有凭据；禁用 metrics 与版本检查，使用本地规则；network:none 不是 OS 级网络沙箱，不可信输入必须经隔离运行时处理"
         ]
       },
       "search_name": null

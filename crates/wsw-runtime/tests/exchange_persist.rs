@@ -90,7 +90,7 @@ fn watermark_and_tables() {
     let uv: i64 = s
         .with_conn(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))
         .unwrap();
-    assert_eq!(uv, 33, "033 chain head");
+    assert_eq!(uv, 34, "034 chain head");
     for table in [
         "wsw_exchange",
         "wsw_repeater_tab",

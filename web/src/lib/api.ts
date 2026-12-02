@@ -95,6 +95,99 @@ export async function apiSend<T>(
   });
 }
 
+export interface QrelReviewJudgment {
+  grade: number;
+  annotator: string;
+  authenticated_caller: string;
+  judged_at: string;
+  revision: number;
+  source_snapshot_sha256: string;
+  judgment_source: "human-explicit";
+  notes: string;
+}
+
+export interface QrelReviewTask {
+  task_key: string;
+  query_id: string;
+  query: string;
+  category?: string;
+  rank: number;
+  doc_id?: string;
+  title?: string;
+  source_system?: string;
+  governance_status?: string;
+  deep_link?: string;
+  judgment: QrelReviewJudgment | null;
+}
+
+export interface QrelReviewBatchDetail {
+  batch: {
+    batch_id: string;
+    source_snapshot_sha256: string;
+    source_file: string;
+    created_at: string;
+    task_count: number;
+    gradeable_count: number;
+  };
+  items: QrelReviewTask[];
+  judged_count: number;
+  complete: boolean;
+  metrics: Record<string, unknown> | null;
+  reviewer: string | null;
+  human_review_enabled: boolean;
+}
+
+export interface QrelReviewIndex {
+  available: boolean;
+  source_configured: boolean;
+  reviewer: string | null;
+  human_review_enabled: boolean;
+  batches: Array<{
+    batch_id: string;
+    source_snapshot_sha256: string;
+    source_file: string;
+    created_at: string;
+    task_count: number;
+    gradeable_count: number;
+  }>;
+}
+
+export interface RetrievalEvaluationReport {
+  available: boolean;
+  evaluation_mode: "ai-assisted-characterization";
+  human_ground_truth_claim: false;
+  source_file: string;
+  source_snapshot_sha256: string;
+  labeled_row_count: number;
+  queries_labeled: number;
+  metrics: {
+    no_result_rate: number;
+    "recall@5": number;
+    "recall@10": number;
+    "precision@5": number;
+    "precision@10": number;
+    mrr: number;
+    "ndcg@10": number;
+    candidate_leakage_rate: number;
+    source_coverage_avg: number;
+  };
+}
+
+export function createQrelReviewBatch(batchId: string): Promise<{ batch_id: string }> {
+  return apiSend("POST", "/api/qrel-review/batches", { batch_id: batchId });
+}
+
+export function submitQrelReviewJudgment(
+  batchId: string,
+  judgment: { task_key: string; grade: number; notes: string },
+): Promise<QrelReviewJudgment> {
+  return apiSend(
+    "POST",
+    `/api/qrel-review/batches/${encodeURIComponent(batchId)}/judgments`,
+    judgment,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // P6-8 插件面（/api/plugins，apps/server rp_server.py；写端点经 rp-plugin
 // 子进程走 plugin-runtime 状态机与 audit-engine，服务端零直连 SQL 写）。
@@ -1108,4 +1201,246 @@ export async function importDocument(body: {
   source_commit?: string;
 }): Promise<DocumentImportOutcome> {
   return apiSend<DocumentImportOutcome>("POST", "/api/documents/import", body);
+}
+
+// ---------------------------------------------------------------------------
+// P6 知识闭环面：图谱（/api/graph）、反馈候选（/api/feedback-candidates）、
+// 知识卡审核（/api/knowledge-cards）。三者都经 rp-graph-review / rp-kc 子进程
+// 落到正式 PG 库，HTTP 层不直连数据库。
+// ---------------------------------------------------------------------------
+
+export interface GraphSummary {
+  available: boolean;
+  source_system: string;
+  entity_total: number;
+  graph_entities: number;
+  evidence_entities: number;
+  relations_by_status: Record<string, number>;
+  relations_by_type: Record<string, number>;
+  entities_by_type: Record<string, number>;
+  sources_by_status: Record<string, number>;
+}
+
+export async function fetchGraphSummary(
+  source?: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<GraphSummary> {
+  const query = source ? `?source=${encodeURIComponent(source)}` : "";
+  return apiGet<GraphSummary>(`/api/graph${query}`, options);
+}
+
+export interface GraphExportReport {
+  entities: number;
+  relationships: number;
+  entities_without_stix_identity: number;
+  relationships_without_stix_type: number;
+  relationships_with_detached_endpoints: number;
+}
+
+export interface GraphExport {
+  available: boolean;
+  limit: number;
+  source_system?: string | null;
+  objects: number;
+  report: GraphExportReport;
+  bundle_written: boolean;
+  /** 没有已批准关系时后端不产出 Bundle，只给一句状态说明。 */
+  note?: string;
+  bundle_json?: string;
+  /** 字节摘要：能验证 bundle_json 未被改动，但每次运行都不同。 */
+  bundle_sha256?: string;
+  /** 语义摘要（按 id 排序后计算）：同一片图谱恒等，可用于判断"是不是同一批"。 */
+  semantic_sha256?: string;
+  bundle_id?: string;
+  object_count?: number;
+  object_type_counts?: Record<string, number>;
+}
+
+/** 已批准图谱切片 → 经 stix2 校验的 STIX 2.1 Bundle。 */
+export async function exportApprovedGraph(
+  params: { source?: string; limit?: number } = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<GraphExport> {
+  const query = new URLSearchParams();
+  if (params.source) query.set("source", params.source);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  const qs = query.toString();
+  return apiGet<GraphExport>(`/api/graph/export${qs ? `?${qs}` : ""}`, options);
+}
+
+export interface GraphDecisionBody {
+  reviewer: string;
+  reason: string;
+  trust_class?: string;
+  license?: string;
+  license_status?: string;
+}
+
+export async function decideGraphRelation(
+  relationId: string,
+  decision: "approve" | "reject",
+  body: GraphDecisionBody,
+): Promise<Record<string, unknown>> {
+  return apiSend<Record<string, unknown>>(
+    "POST",
+    `/api/graph/relations/${encodeURIComponent(relationId)}/${decision}`,
+    { ...body },
+  );
+}
+
+export async function decideGraphSource(
+  sourceRefId: string,
+  decision: "approve" | "reject" | "quarantine",
+  body: GraphDecisionBody,
+): Promise<Record<string, unknown>> {
+  return apiSend<Record<string, unknown>>(
+    "POST",
+    `/api/graph/sources/${encodeURIComponent(sourceRefId)}/${decision}`,
+    { ...body },
+  );
+}
+
+export interface FeedbackCandidateRow {
+  candidate_id: string;
+  report_id: string;
+  task_id: string;
+  finding_id: string;
+  workspace_id: string;
+  candidate_hash: string;
+  review_status: string;
+  knowledge_id: string | null;
+  duplicate_of: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackCandidateList {
+  count: number;
+  items: FeedbackCandidateRow[];
+  workspace_id: string;
+  available: boolean;
+  source_system: string;
+}
+
+export interface FeedbackCandidateDetail extends FeedbackCandidateRow {
+  candidate_snapshot: Record<string, unknown> | null;
+  evidence_refs: unknown[] | null;
+  evidence_provenance: unknown;
+  reviewer: string | null;
+  decision_reason: string | null;
+}
+
+export async function fetchFeedbackCandidates(
+  workspace: string,
+  status?: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<FeedbackCandidateList> {
+  const query = new URLSearchParams({ workspace_id: workspace });
+  if (status) query.set("status", status);
+  return apiGet<FeedbackCandidateList>(`/api/feedback-candidates?${query}`, options);
+}
+
+export async function fetchFeedbackCandidateDetail(
+  candidateId: string,
+  workspace: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<FeedbackCandidateDetail> {
+  return apiGet<FeedbackCandidateDetail>(
+    `/api/feedback-candidates/${encodeURIComponent(candidateId)}?workspace_id=${encodeURIComponent(workspace)}`,
+    options,
+  );
+}
+
+export async function decideFeedbackCandidate(
+  candidateId: string,
+  verb: "promote" | "reject",
+  body: { reviewer: string; reason: string; workspace_id: string },
+): Promise<Record<string, unknown>> {
+  return apiSend<Record<string, unknown>>(
+    "POST",
+    `/api/feedback-candidates/${encodeURIComponent(candidateId)}/${verb}`,
+    { ...body },
+  );
+}
+
+export interface KnowledgeCardRow {
+  knowledge_id: string;
+  title: string;
+  knowledge_type?: string;
+  review_status: string;
+  verification_status?: string;
+  quality_score?: number | null;
+  quality_flags?: string[];
+  workspace_id?: string;
+  updated_at?: string;
+}
+
+export interface KnowledgeCardList {
+  items: KnowledgeCardRow[];
+  count: number;
+  available: boolean;
+  source_system: string;
+  workspace_id: string;
+}
+
+export async function fetchKnowledgeCards(
+  workspace: string,
+  status?: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<KnowledgeCardList> {
+  const query = new URLSearchParams({ workspace_id: workspace });
+  if (status) query.set("status", status);
+  return apiGet<KnowledgeCardList>(`/api/knowledge-cards?${query}`, options);
+}
+
+export async function decideKnowledgeCard(
+  knowledgeId: string,
+  decision: "approve" | "reject" | "quarantine" | "deprecate",
+  body: { reviewer: string; reason: string; workspace_id: string },
+): Promise<Record<string, unknown>> {
+  return apiSend<Record<string, unknown>>(
+    "POST",
+    `/api/knowledge-cards/${encodeURIComponent(knowledgeId)}/${decision}`,
+    { ...body },
+  );
+}
+
+export interface SkillToolEdge {
+  skill: string;
+  tool: string;
+  tool_entity_type?: string;
+  relation_type: string;
+  relation_source: string;
+  confidence?: number | null;
+  review_status: string;
+  evidence_links: number;
+}
+
+export interface SkillToolGroup {
+  skill: string;
+  tools: string[];
+  tool_count: number;
+}
+
+export interface SkillToolGraph {
+  available: boolean;
+  source_system?: string;
+  limit: number;
+  count: number;
+  skill_count: number;
+  items: SkillToolEdge[];
+  skills: SkillToolGroup[];
+}
+
+export async function fetchSkillToolGraph(
+  params: { skill?: string; status?: string; source?: string; limit?: number } = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<SkillToolGraph> {
+  const query = new URLSearchParams();
+  if (params.skill) query.set("skill", params.skill);
+  if (params.status) query.set("status", params.status);
+  if (params.source) query.set("source", params.source);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  const suffix = query.toString();
+  return apiGet<SkillToolGraph>(`/api/skills/graph${suffix ? `?${suffix}` : ""}`, options);
 }

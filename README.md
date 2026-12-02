@@ -52,8 +52,9 @@ python3 -m unittest discover -s workers/python/tests   # worker 测试（无模�
 python3 migrations/verify.py              # 对账红线：一致率必须 100%（RP_TARGET_DB 可换目标库）
 ```
 
-CI：`.github/workflows/ci.yml`（Rust 测试 + clippy 零警告 + worker 测试）；verify.py 的对账
-对象含生产衍生快照，按纪律不入库，对账在本地执行。
+CI：`.github/workflows/ci.yml` 覆盖 Rust 测试与 Clippy、PostgreSQL 集成、Python worker、
+REST/MCP parity、Web 构建与 Vitest、浏览器可访问性/视觉、依赖安全扫描和 SQLite 性能 smoke；
+`verify.py` 的对账对象含生产衍生快照，按纪律不入库，对账在本地执行。
 
 ## 部署形态（本机）
 

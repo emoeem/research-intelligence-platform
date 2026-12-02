@@ -195,6 +195,7 @@ fn build_loop_on(
         LoopConfig {
             workspace_id: "ws-default".to_string(),
             max_tool_calls: 8,
+            ..LoopConfig::default()
         },
     )
     .with_control(RunControlConfig {

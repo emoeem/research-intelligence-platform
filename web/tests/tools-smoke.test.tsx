@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 
-/** P5-7 Tool Center 冒烟：目录列表（总数/badge）、lifecycle/governance 过滤
+/** Tool Center 冒烟：目录列表（总数/badge）、lifecycle/governance 过滤
  *  （服务端参数）、过滤无命中空态、详情页（Schema 原始 JSON、governance/
- *  health、tool_version 历史、试运行禁用占位）、Schema 未登记诚实文案、
+ *  health、tool_version 历史、ToolRun 按权限分级）、Schema 未登记诚实文案、
  *  404 Error、Loading 骨架。 */
 
 const LIST_STUB = {
@@ -196,7 +196,7 @@ describe("Tool 详情页（P5-7）", () => {
     render(<App />);
   }
 
-  it("渲染 Schema 原始 JSON、governance/health 与试运行禁用占位", async () => {
+  it("渲染 Schema 原始 JSON、governance/health 与 T1 试运行权限限制", async () => {
     renderDetail("rip.kb.rtis");
     // 名称出现在页头 h1 与元数据行两处
     expect((await screen.findAllByText("rip.kb.rtis")).length).toBeGreaterThan(0);
@@ -217,10 +217,10 @@ describe("Tool 详情页（P5-7）", () => {
     expect(screen.getAllByText("current").length).toBeGreaterThan(0);
     // provenance 原始 JSON 与 Schema 未登记说明都含「契约登记」字样，取「存在即可」
     expect(screen.getAllByText(/契约登记/).length).toBeGreaterThan(0);
-    // 试运行禁用占位 + 依赖说明
-    const trial = screen.getByRole("button", { name: "试运行" });
-    expect((trial as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/依赖 Phase 1\/3 派发链（本阶段只读 API 无执行面）$/)).toBeTruthy();
+    // T1 工具不可从通用浏览器入口运行；权限限制说明必须真实可见。
+    const runButton = screen.getByRole("button", { name: "运行工具" });
+    expect((runButton as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("当前权限或治理状态不允许从浏览器试运行")).toBeTruthy();
   });
 
   it("未登记 Schema 的盘点工具显示诚实文案", async () => {
@@ -250,6 +250,42 @@ describe("Tool 详情页（P5-7）", () => {
     expect(notes.length).toBe(2); // input 与 output 两处
     // health 为 null 不渲染（不造假显示）
     expect(screen.queryByText(/health:/)).toBeNull();
+  });
+
+  it("failed ToolRun is not displayed with a success badge", async () => {
+    const runnableDetail = {
+      ...DETAIL_STUB,
+      tool: {
+        ...DETAIL_STUB.tool,
+        lifecycle: "VALIDATED",
+        permission_level: "T0",
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/tool-runs") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              run_id: "rn-failed",
+              tool_id: "rip.kb.rtis",
+              status: "FAILED",
+              error: { message: "worker failed" },
+            }),
+            { status: 201 },
+          );
+        }
+        const body = url.includes("tool_id=") ? runnableDetail : LIST_STUB;
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    renderDetail("rip.kb.rtis");
+
+    fireEvent.click(await screen.findByTestId("tool-run-submit"));
+    const status = await screen.findByText("FAILED");
+    expect(status.className).toContain("badge-error");
+    expect(status.className).not.toContain("badge-success");
   });
 
   it("404 渲染 ErrorPanel（数据不存在）", async () => {

@@ -20,6 +20,7 @@
 
 pub mod capabilities;
 pub mod contract;
+pub mod reproducibility;
 
 pub use contract::{
     execute_request, CapabilityId, CapabilityRequest, CapabilityResult, ContractError,

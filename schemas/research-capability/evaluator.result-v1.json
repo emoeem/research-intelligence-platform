@@ -28,7 +28,7 @@
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
     "status": {
-      "description": "终态：mock 纯函数只会产出 SUCCEEDED（合法入参）或 FAILED（入参被拒，category=VALIDATION）。",
+      "description": "终态：SUCCEEDED 表示评估完成；FAILED 表示输入校验失败或只读 Evidence 数据面不可用。",
       "type": "string",
       "enum": [
         "SUCCEEDED",
@@ -36,12 +36,13 @@
       ]
     },
     "result": {
-      "description": "评估能力（Evaluator）结构化输出（仅 SUCCEEDED）。",
+      "description": "评估能力（Evaluator）结构化输出（仅 SUCCEEDED）；overall_score 仅为已执行检查项均值，unassessed_dimensions 非空时 verdict 必须是 INCOMPLETE。",
       "type": "object",
       "required": [
         "subject",
         "scores",
         "overall_score",
+        "unassessed_dimensions",
         "verdict"
       ],
       "additionalProperties": false,
@@ -52,28 +53,47 @@
         "scores": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 3,
+          "maxItems": 6,
           "items": {
             "$ref": "#/$defs/check_score"
           }
         },
         "overall_score": {
+          "description": "已执行检查项分数均值向下取整；未评估维度不计分，不能单独作为完整质量结论。",
           "type": "integer",
           "minimum": 0,
           "maximum": 100
         },
+        "unassessed_dimensions": {
+          "description": "由于缺少权威来源而未评估的完整质量维度；非空时 verdict 必须是 INCOMPLETE。",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "accuracy",
+              "source_quality",
+              "reproducibility"
+            ]
+          }
+        },
         "verdict": {
-          "description": "PASS：overall_score 不低于 60；REVIEW：低于 60（mock 启发式阈值）。",
+          "description": "INCOMPLETE：至少一个完整质量维度未评估；否则 PASS：overall_score 不低于 60，REVIEW：低于 60。",
           "type": "string",
           "enum": [
             "PASS",
-            "REVIEW"
+            "REVIEW",
+            "INCOMPLETE"
           ]
+        },
+        "reproducibility_assessment": {
+          "$ref": "#/$defs/reproducibility_assessment",
+          "description": "Manifest completeness assessment only. Does not claim an execution replay was performed."
         }
       }
     },
     "summary": {
-      "description": "人类可读一段话摘要（mock 产出确定性文本）。",
+      "description": "人类可读的一段确定性摘要。",
       "type": "string",
       "minLength": 1
     },
@@ -90,6 +110,36 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "properties": {
+              "unassessed_dimensions": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "unassessed_dimensions"
+            ]
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "properties": {
+              "verdict": {
+                "const": "INCOMPLETE"
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {
@@ -148,7 +198,7 @@
       }
     },
     "error": {
-      "description": "能力错误对象（类别词表取 TOOL-CONTRACT 5.3 的子集；P7-6 mock 只产出 VALIDATION，即入参在派发前被拒；EXECUTION 预留给 Phase 8 真实实现，词表先行冻结）。",
+      "description": "能力错误对象。VALIDATION 表示输入被拒；EXECUTION 表示只读数据库不可用或查询失败。",
       "type": "object",
       "required": [
         "category",
@@ -214,8 +264,11 @@
           "type": "string",
           "enum": [
             "completeness",
+            "evidence_coverage",
+            "citation_integrity",
             "provenance_coverage",
-            "consistency"
+            "consistency",
+            "freshness"
           ]
         },
         "score": {
@@ -227,6 +280,59 @@
           "type": "boolean"
         }
       }
+    },
+    "reproducibility_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "audit_reconstruction",
+        "execution_replay",
+        "result_comparison",
+        "missing_fields",
+        "manifest_sha256",
+        "contains_nondeterminism",
+        "replay_note"
+      ],
+      "properties": {
+        "audit_reconstruction": {
+          "$ref": "#/$defs/reproducibility_state"
+        },
+        "execution_replay": {
+          "$ref": "#/$defs/reproducibility_state"
+        },
+        "result_comparison": {
+          "$ref": "#/$defs/reproducibility_state"
+        },
+        "missing_fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "contains_nondeterminism": {
+          "type": "boolean"
+        },
+        "replay_note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "reproducibility_state": {
+      "type": "string",
+      "enum": [
+        "COMPLETE",
+        "INCOMPLETE",
+        "BLOCKED"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   }
 }

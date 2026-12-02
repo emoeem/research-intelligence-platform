@@ -1,6 +1,7 @@
 probe-cargo/target/
 probe-cargo/vendor/
 /target/
+containerfiles/rip-tool-coreutils/native/
 legacy/eri/db/catalog.db*
 legacy/eri/cache/
 *.pyc
@@ -27,6 +28,8 @@ integrations/rtis/reports/
 integrations/rtis/engagements/
 integrations/rtis/current
 integrations/rtis/*.log
+# P5 qrel review sidecar is an isolated local development/test store.
+apps/server/.qrel-review-dev/
 # pocs/ 运行时落盘（rt.py POCS=HOME/pocs，poc_add 由 knowledge.db content 列
 # 物化正文并回填 poc.path，属运行时产物不入库；gitignore 只拦未跟踪新落盘，
 # 已跟踪的 kit 快照（迁移提交 022a717，276 个文件）改动仍正常上报）

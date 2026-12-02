@@ -42,7 +42,7 @@ const MAX_CVE_V5_BYTES: u64 = 1024 * 1024 * 1024;
 /// ATT&CK STIX bundle（enterprise-attack.json 全量；256 MiB 硬帽）。
 const MAX_ATTACK_STIX_BYTES: u64 = 256 * 1024 * 1024;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::knowledge_parse as kp;
@@ -122,6 +122,8 @@ pub struct SnapshotCtx {
     pub source_url: String,
     /// 快照 Commit（kinds 声明优先，回落 source.pinned.value）。
     pub source_commit: Option<String>,
+    /// 上层注入的已解码 STIX bundle（`Some` 时不再本地读盘）。
+    pub attack_stix_bundle: Option<StixDecodedBundle>,
 }
 
 /// 扩展知识类型条目中间形态（011/032 knowledge_source_entry 行前身）。
@@ -159,11 +161,28 @@ pub struct ExtendedItem {
     pub source_commit: Option<String>,
 }
 
-/// 摄取选项（P6-9 dry-run 载体）。
-#[derive(Debug, Clone, Copy, Default)]
+/// 摄取选项（P6-9 dry-run 载体 + ATT&CK STIX 注入面）。
+#[derive(Debug, Clone, Default)]
 pub struct IngestOptions {
     /// dry-run：完整解析 + 去重判定，写步以 SAVEPOINT 包裹后回滚，零落盘。
     pub dry_run: bool,
+    /// ATT&CK STIX bundle 的已解码结果。`Some` 时 `attack_stix_json` 解析器
+    /// 不再本地读盘，改用上层（Plugin Orchestrator 经 Tool Engine）钉住
+    /// ToolRun 解出的对象面；`None` 时保持本地解析现状（CLI 直跑路径）。
+    pub attack_stix_bundle: Option<StixDecodedBundle>,
+}
+
+/// 已解码的 STIX bundle（由上层钉住 ToolRun 产出，本层只做解析消费）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StixDecodedBundle {
+    /// bundle 源字节的 SHA-256（64 位小写 hex）。
+    pub source_sha256: String,
+    /// bundle 源字节数。
+    pub source_bytes: u64,
+    /// 全量 STIX 对象（已按解码 Worker 白名单裁剪）。
+    pub objects: Vec<Value>,
+    /// 元数据图谱投影白名单对象（不含正文/描述）。
+    pub graph_objects: Vec<Value>,
 }
 
 /// 摄取报告（机器可读；CLI 与审计 detail 复用）。
@@ -255,6 +274,8 @@ fn ingest_knowledge_source_with_template_root(
         ));
     }
 
+    crate::source_rights::validate_stix_source_rights(pool, manifest)?;
+
     // corpus_id 与 content_kinds（knowledge_source capability）。
     let mut corpus_id = plugin_id.clone();
     let mut declared_kinds: Vec<String> = CONTENT_KINDS.iter().map(|s| s.to_string()).collect();
@@ -342,6 +363,7 @@ fn ingest_knowledge_source_with_template_root(
             source_type: source_type.clone(),
             source_url: source_url.clone(),
             source_commit: cfg.source_commit.clone().or_else(|| pinned_commit.clone()),
+            attack_stix_bundle: opts.attack_stix_bundle.clone(),
         };
         let (mut items, stats) = match kind.as_str() {
             "catalog_entry" => parse_catalog_entry(&cfg, package_dir, &snap)?,
@@ -1429,6 +1451,20 @@ fn parse_attack_stix_json(
     package_dir: &Path,
     snap: &SnapshotCtx,
 ) -> Result<(Vec<ExtendedItem>, kp::FilterStats), RuntimeError> {
+    // 上层（Plugin Orchestrator）已用钉住 ToolRun 解码并注入 bundle 时，
+    // 本层不再读盘；直跑路径（CLI/测试）保持原语义。
+    if let Some(bundle) = &snap.attack_stix_bundle {
+        // 上层注入 = 已经过来源权利闸的路径：metadata_only 决策下正文必须留空，
+        // 只保留标题/URL/元数据（retrieval 的 http 抓取受同一 scope 约束）。
+        // 本地直跑路径（CLI/单测）无权利决策，保持既有正文语义。
+        return parse_attack_stix_objects(
+            &bundle.objects,
+            cfg,
+            snap,
+            &format!("{}::decoded", cfg.source_path),
+            true,
+        );
+    }
     let root = package_dir.canonicalize().map_err(|e| {
         RuntimeError::new(
             "ingest_source_open_failed",
@@ -1490,6 +1526,17 @@ fn parse_attack_stix_json(
                 "ATT&CK STIX bundle objects array missing",
             )
         })?;
+    let label = rel_to_package(package_dir, &path);
+    parse_attack_stix_objects(objects, cfg, snap, &label, false)
+}
+
+fn parse_attack_stix_objects(
+    objects: &[Value],
+    cfg: &KindConfig,
+    snap: &SnapshotCtx,
+    source_label: &str,
+    metadata_only_body: bool,
+) -> Result<(Vec<ExtendedItem>, kp::FilterStats), RuntimeError> {
     let is_technique_id = |value: &str| -> bool {
         match value.split_once('.') {
             Some((base, sub)) => {
@@ -1588,10 +1635,16 @@ fn parse_attack_stix_json(
                 // 技术 ID 必须进正文首行：检索索引的 FTS 文本取 title 与
                 // body 前 200 字符，ID 只在 item_key 会导致「按 T1059 查不到
                 // T1059 自身」（对手技术 ID 是主查询面）。
-                body: format!("Technique {ext_id}: {name}\n\n{description}"),
+                // metadata_only 权利下正文整列为空：描述文本本身是受许可约束的
+                // 内容，只允许留标题/外部 ID/URL/元数据。
+                body: if metadata_only_body {
+                    String::new()
+                } else {
+                    format!("Technique {ext_id}: {name}\n\n{description}")
+                },
                 category_path: vec!["ATT&CK".to_string(), domain.to_string()],
                 canonical_url: Some(url),
-                source_location: json!({"file": rel_to_package(package_dir, &path)}),
+                source_location: json!({"file": source_label}),
                 meta: Some(json!({
                     "attack_technique": {
                         "domain": domain,
@@ -3172,6 +3225,7 @@ mod tests {
             source_type: "local_dir".to_string(),
             source_url: "local://rtis".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         let (items, _) = parse_nuclei_template_items_from_root(
             &cfg,
@@ -3285,6 +3339,7 @@ http:
             source_type: "local_dir".to_string(),
             source_url: "local://rtis".to_string(),
             source_commit: Some("rtis-commit-must-not-leak".to_string()),
+            attack_stix_bundle: None,
         };
         let (items, _) =
             parse_nuclei_template_items_from_root(&cfg, &package, &templates, &snap).unwrap();
@@ -4064,6 +4119,7 @@ http:
             source_type: "local_dir".to_string(),
             source_url: "target/cisa-kev-package".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         let (items, stats) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
         assert_eq!(items.len(), 1);
@@ -4160,6 +4216,7 @@ http:
             source_url: "target/pocindex-kev-package".to_string(),
             source_commit: None,
             license_status: "MIT".to_string(),
+            attack_stix_bundle: None,
         };
         let (items, _) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
         assert_eq!(items.len(), 1);
@@ -4220,6 +4277,7 @@ http:
             source_type: "local_dir".to_string(),
             source_url: "target/pocindex-kev-package".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         assert!(parse_catalog_entry(&cfg, &dir, &snap).is_err());
         let mut duplicate = payload.clone();
@@ -4274,6 +4332,7 @@ http:
             source_type: "local_dir".to_string(),
             source_url: "target/cve-v5-package".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         let (items, stats) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
         assert_eq!(items.len(), 2);
@@ -4378,6 +4437,7 @@ http:
             source_type: "local_dir".to_string(),
             source_url: "target/attack-stix-package".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         let (items, stats) = parse_catalog_entry(&cfg, &dir, &snap).unwrap();
         // T1548.002（子技术）+ T9999 收录；T1003 revoked 排除；非 attack-pattern 跳过。
@@ -4440,6 +4500,7 @@ http:
             source_type: "git".to_string(),
             source_url: "https://github.com/cisagov/kev-data".to_string(),
             source_commit: None,
+            attack_stix_bundle: None,
         };
         let mut feed = json!({
             "catalogVersion": "2026.11.25",

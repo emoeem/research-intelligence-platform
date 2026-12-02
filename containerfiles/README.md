@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `rip-tool-base/` | `localhost/rip-tool-base:smoke` | podman_host 通道冒烟载具（rip.smoke.native，utility 族） | P2-5 起在用 |
 | `rip-tool-webresearch/` | `localhost/rip-tool-webresearch:latest` | Web Research Pack（计划 §14:774，首工具 rip.http.inspect，纯标准库 http_inspector.py） | P3-1 建成（2026-11-10） |
-| `rip-tool-coreutils/` | `localhost/rip-tool-coreutils:latest` | Core Utilities Pack（计划 §14:774，五工具共用入口 core_tools.py：file_meta/hash/compress/convert/validate，argv op 分派，纯标准库） | P3-1 建成；P3-4 起五 Manifest 登记 |
+| `rip-tool-coreutils/` | `localhost/rip-tool-coreutils:latest` | Core Utilities Pack（五工具共用入口 core_tools.py；仅 file_digest 由 PyO3/Rust 接管，路径边界、错误信封及其他操作保留 Python） | P3-1 建成；P3-4 起五 Manifest 登记；core_hash Rust parity 已验收 |
 | `rip-tool-source/` | `localhost/rip-tool-source:latest` | Source Analysis Pack（收尾武器库批交付，pack_id source-analysis 冻结存根落地，三工具共用入口 src_tools.py：deps/static-check/search，argv op 分派，纯标准库） | 2026-11-14 建成（收尾武器库批，三 Manifest 登记） |
 | `rip-tool-document/` | （planned） | Document Pack | planned（PHASE3-DESIGN §2.3 范围裁定，不建镜像） |
 | `rip-gov/` | `localhost/rip-gov:latest` | 知识治理 worker 族（RIP3 P3-2，D3 近似重复候选：datasketch MinHash+LSH，纯本地计算） | RIP3 P3-2 建成（2026-11-15） |
@@ -45,13 +45,13 @@
 |---|---|---|---|
 | `localhost/rip-tool-base:smoke` | `sha256:1dbc67084d5c1a1f6c31720752e64730da3524a83b5ba3efba5dadb9589cbe60` | 2026-11-11 重建（P2-5 首建；2026-11-10 夜间外部清理致三族镜像丢失，按 §31 行流程重取同步，原值 84877bf6 见 git 历史） | P2-5 / P5-10 重建 |
 | `localhost/rip-tool-webresearch:latest` | `sha256:247bf7b9695dd08d26a4101aa161d2e4f410f5dcf685bd4b387433fb6a487f9d` | 2026-11-11 重建（同上事件；原值 bf910119 见 git 历史） | P3-1 / P5-10 重建 |
-| `localhost/rip-tool-coreutils:latest` | `sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf` | 2026-11-11 重建（同上事件；原值 c90631b9 见 git 历史） | P3-1 / P5-10 重建 |
+| `localhost/rip-tool-coreutils:latest` | `sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9` | Rust/PyO3 core_hash 最终 wrapper 重建 | P3-1 / P5-10 / Rust core_hash |
 | `localhost/rip-tool-source:latest` | `sha256:8251ba32e6ae4d107190f2b2279ae3774facdc8e074ae000266be3aa1fd0ea29` | 2026-11-14 建成（基础镜像 digest 同 coreutils 行，受控拉取后离线构建；distrobox 侧经 distrobox-host-exec shim 调宿主 podman 6.2.0 构建） | 收尾武器库批 |
 | `localhost/rip-parser:latest` | `sha256:9a59eef52bf80aeb2562d9ca32cada455946c775fe92a0b0fb044a527dd8bf7a` | 2026-11-15 建成（RIP3 P2-1 解析族：基座 python:3.12-slim@sha256:4840d514… 同各族 + torch 2.6.0+cpu/torchvision 0.21.0+cpu 钉版（torchvision 无上界约束曾连带 torch 升到 pypi 全量轮 2.15.0，首次构建实录）+ docling==2.150.1/pymupdf==1.28.2/jsonschema==4.26.0 + tesseract 5.5.0 eng/chi_sim + docling 模型 docling-tools models download 烘焙 /opt/docling-artifacts（2.150 起命令形变更实录）；构建期受控拉取 pypi/pytorch-cpu/debian/hf-mirror 全 200 实测，运行期 network=none；全格式冒烟 pdf/docx/pptx/xlsx/html/epub/md/txt/ocr/zip 正负例过，镜像 3.42 GB） | RIP3 P2-1 |
 | `localhost/rip-pg17:latest` | `sha256:229189e4c66a2eb8ddd1fcf4bc08ee4726cacd8aee7445ec3c6f1499a357ef45` | 2026-11-14 建成（RIP3 情报核 PG 17.11：基座 paradedb/paradedb:pg17@sha256:7cb29053… 受控拉取 + pg_jieba 多阶段构建（third_party/ 内置源码含 cppjieba 子模块，零构建期网络），vector/pg_search/pg_jieba 三扩展实测在位，jiebacfg 中文分词实测正确） | RIP3 P1-1 |
 | `localhost/rip-nuclei:latest` | `sha256:9ff41ce98d4279ed528819ebc42cb32fe5b98916e8fb9a8633110fad83354cb8` | 2026-11-18 重建（RIP3 P5-9c：wrapper 增 env 代理承载，`http_proxy` 在场时显式 `-http-proxy` 旗标，nuclei 不读 env proxy 实测死端口代理仍零命中零请求落目标面，白名单约束此前对 nuclei 失效；原值 4620cd3f（P5-5 建成，projectdiscovery/nuclei v3.11.1 基座 digest 钉定，MIT）见 git 历史；pasta:-T + 代理 env + host 派生 egress 链路随 P5-9c 本地靶场实拍贯通） | RIP3 P5-9c |
 
-构建口径（P3-1 实测）：两族镜像内零包安装（工具本体 Python 纯标准库，基础镜像自带能力），构建全程离线（基础镜像 digest 已在本地 containers-storage）；构建期宿主 `pacman -Q` 基线 2415 行无变化。工具本体功能在容器内验证（hash 与宿主 sha256sum 对账一致、gzip 回读一致、json 转 csv、filemeta、YAML 显式不支持负向、路径穿越拒绝负向、GET example.com 200 且 body sha256 宿主对账一致、无网与非 GET 拒绝负向）。
+构建口径：coreutils 先由宿主 Rust 工具链离线构建 PyO3 abi3 扩展，再将扩展暂存到被忽略的 `native/` 并离线构建镜像；运行镜像仍只含固定 Python 基础镜像与本地扩展，不在容器内安装或编译依赖。使用 `bash containerfiles/rip-tool-coreutils/build.sh` 构建，并在构建期用 Python 3.12 对扩展做导入及摘要自检。其他 coreutils 操作仍使用 Python 标准库。
 
 ## 缓存策略（P2-7 定稿）
 
@@ -81,6 +81,7 @@
 ```bash
 cd /home/emo/code/pensting/research-platform
 podman build -t localhost/rip-tool-base:smoke -f containerfiles/rip-tool-base/Containerfile containerfiles/rip-tool-base/
+bash containerfiles/rip-tool-coreutils/build.sh
 cargo test --offline -p tool-engine --test podman_host_e2e --test podman_host_budget
 podman system df          # 镜像与缓存总量在 50 GiB 预算内
 ```

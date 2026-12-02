@@ -268,8 +268,11 @@ pub struct VersionInfo {
     pub raw: String,
 }
 
-/// 包归属（实测口径 `pacman -Qo`；无法确认显式 unknown，不猜测）。
-/// JSON 形状：`{"pacman": {"name": ..., "version": ...}}` 或 `"unknown"`。
+/// 包归属（实测口径 `pacman -Qo` / `uv tool list`；无法确认显式 unknown，
+/// 不猜测）。
+/// JSON 形状：`{"pacman": {"name": ..., "version": ...}}`、
+/// `{"uv": {"name": ..., "version": ..., "license"?, "environment_sha256"?}}`
+/// 或 `"unknown"`。
 #[derive(Debug, Clone, PartialEq)]
 pub enum PackageProvenance {
     /// pacman 包归属。
@@ -278,6 +281,17 @@ pub enum PackageProvenance {
         name: String,
         /// 包版本。
         version: String,
+    },
+    /// uv tool 隔离环境归属（无发行版包管理器记录的工具）。
+    Uv {
+        /// 包名。
+        name: String,
+        /// 包版本。
+        version: String,
+        /// 上游许可证声明（实测转录，缺失即 None，不猜测）。
+        license: Option<String>,
+        /// 运行时树指纹（64 位小写 hex；未取证即 None）。
+        environment_sha256: Option<String>,
     },
     /// 无法确认（C §3.9 pdf.mutool）。
     Unknown,
@@ -290,6 +304,26 @@ impl Serialize for PackageProvenance {
                 "pacman": {"name": name, "version": version},
             })
             .serialize(serializer),
+            Self::Uv {
+                name,
+                version,
+                license,
+                environment_sha256,
+            } => {
+                let mut uv = serde_json::Map::new();
+                uv.insert("name".to_string(), serde_json::json!(name));
+                uv.insert("version".to_string(), serde_json::json!(version));
+                if let Some(license) = license {
+                    uv.insert("license".to_string(), serde_json::json!(license));
+                }
+                if let Some(environment) = environment_sha256 {
+                    uv.insert(
+                        "environment_sha256".to_string(),
+                        serde_json::json!(environment),
+                    );
+                }
+                serde_json::json!({ "uv": Value::Object(uv) }).serialize(serializer)
+            }
             Self::Unknown => serializer.serialize_str("unknown"),
         }
     }
@@ -299,12 +333,41 @@ impl<'de> Deserialize<'de> for PackageProvenance {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let v = Value::deserialize(deserializer)?;
         if let Some(obj) = v.as_object() {
+            if let Some(uv) = obj.get("uv").and_then(Value::as_object) {
+                let name = uv
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| serde::de::Error::missing_field("name"))?;
+                let version = uv
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| serde::de::Error::missing_field("version"))?;
+                let license = uv.get("license").and_then(Value::as_str);
+                let environment_sha256 = uv.get("environment_sha256").and_then(Value::as_str);
+                if let Some(hex) = environment_sha256 {
+                    if hex.len() != 64
+                        || !hex
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    {
+                        return Err(serde::de::Error::custom(
+                            "package_provenance.uv.environment_sha256 must be 64 lowercase hex characters",
+                        ));
+                    }
+                }
+                return Ok(Self::Uv {
+                    name: name.to_string(),
+                    version: version.to_string(),
+                    license: license.map(str::to_string),
+                    environment_sha256: environment_sha256.map(str::to_string),
+                });
+            }
             let pacman = obj
                 .get("pacman")
                 .and_then(Value::as_object)
                 .ok_or_else(|| {
                     serde::de::Error::custom(
-                        "package_provenance object must be {\"pacman\": {\"name\", \"version\"}}",
+                        "package_provenance object must be {\"pacman\": {\"name\", \"version\"}} or {\"uv\": {\"name\", \"version\"}}",
                     )
                 })?;
             let name = pacman
@@ -324,7 +387,7 @@ impl<'de> Deserialize<'de> for PackageProvenance {
             return Ok(Self::Unknown);
         }
         Err(serde::de::Error::custom(
-            "package_provenance must be {\"pacman\": {...}} or \"unknown\"",
+            "package_provenance must be {\"pacman\": {...}}, {\"uv\": {...}} or \"unknown\"",
         ))
     }
 }

@@ -42,10 +42,20 @@ fn skip_unless_pg() -> Option<r2d2::Pool<r2d2_postgres::PostgresConnectionManage
     }
 }
 
-const WS: &str = "ws-ma3-donor";
+/// 每个测试各自的 workspace。
+///
+/// 两个测试在同一进程内并行跑，共用同一个 workspace 会让 `wipe_workspace`
+/// 把对方正在读取的行删掉（实测：并发测试断言 6 行却读到 7 行）。隔离键
+/// 必须按测试区分，不是按二进制区分。
+fn ws_for(test_name: &str) -> String {
+    format!("ws-ma3-donor-{test_name}")
+}
 
 /// 测试 workspace 清场（无 CASCADE，按依赖序删；可重跑幂等基线）。
-fn wipe_workspace(pool: &r2d2::Pool<r2d2_postgres::PostgresConnectionManager<postgres::NoTls>>) {
+fn wipe_workspace(
+    pool: &r2d2::Pool<r2d2_postgres::PostgresConnectionManager<postgres::NoTls>>,
+    ws: &str,
+) {
     let mut conn = pool.get().unwrap();
     for sql in [
         "DELETE FROM knowledge_review_log WHERE knowledge_id IN (SELECT knowledge_id FROM knowledge_cards WHERE workspace_id = $1)",
@@ -55,11 +65,17 @@ fn wipe_workspace(pool: &r2d2::Pool<r2d2_postgres::PostgresConnectionManager<pos
         "DELETE FROM knowledge_card_vectors WHERE card_id IN (SELECT knowledge_id FROM knowledge_cards WHERE workspace_id = $1)",
         "DELETE FROM knowledge_cards WHERE workspace_id = $1",
     ] {
-        conn.execute(sql, &[&WS]).unwrap();
+        conn.execute(sql, &[&ws]).unwrap();
     }
 }
 
-fn donor_input(content: &str, flags: Vec<RiskFlag>, donor: &str, channel: &str) -> CardInput {
+fn donor_input(
+    content: &str,
+    flags: Vec<RiskFlag>,
+    donor: &str,
+    channel: &str,
+    ws: &str,
+) -> CardInput {
     CardInput {
         knowledge_type: KnowledgeType::VulnSignature,
         title: format!("MA-3 donor card ({})", content.len()),
@@ -72,7 +88,7 @@ fn donor_input(content: &str, flags: Vec<RiskFlag>, donor: &str, channel: &str) 
         source_trust: SourceTrust::AgentDerived,
         ai_derived: true,
         quality_flags: flags,
-        workspace_id: WS.to_string(),
+        workspace_id: ws.to_string(),
         donor_caller_id: Some(donor.to_string()),
         donor_channel: Some(channel.to_string()),
     }
@@ -85,7 +101,8 @@ fn concurrent_donor_submit_governance() {
         let mut conn = pool.get().unwrap();
         run_migrations(&mut conn).unwrap();
     }
-    wipe_workspace(&pool);
+    let ws = ws_for("concurrent");
+    wipe_workspace(&pool, &ws);
 
     const N: usize = 6;
     let content = "MA-3 并发供体同内容卡：SQL 注入检测签名（UNION-based payload 指纹）。";
@@ -96,8 +113,9 @@ fn concurrent_donor_submit_governance() {
         let pool = pool.clone();
         let content = content.to_string();
         let donor = format!("caller-donor-{i}");
+        let ws = ws.clone();
         handles.push(std::thread::spawn(move || {
-            let input = donor_input(&content, vec![], &donor, "mcp");
+            let input = donor_input(&content, vec![], &donor, "mcp", &ws);
             let card = card_repo::create_card(&pool, &input).expect("create_card");
             card_repo::decide(
                 &pool,
@@ -126,7 +144,7 @@ fn concurrent_donor_submit_governance() {
     let statuses: Vec<(String,)> = conn
         .query(
             "SELECT review_status FROM knowledge_cards WHERE workspace_id = $1",
-            &[&WS],
+            &[&ws],
         )
         .unwrap()
         .iter()
@@ -144,7 +162,7 @@ fn concurrent_donor_submit_governance() {
             "SELECT l.from_status || '->' || l.to_status, l.reviewer \
              FROM knowledge_review_log l JOIN knowledge_cards c ON c.knowledge_id = l.knowledge_id \
              WHERE c.workspace_id = $1 ORDER BY l.knowledge_id",
-            &[&WS],
+            &[&ws],
         )
         .unwrap()
         .iter()
@@ -158,7 +176,7 @@ fn concurrent_donor_submit_governance() {
     );
     drop(conn);
     // dedup-scan：SAME_CONTENT 候选边 = N-1 对（治理面可见；禁 UNIQUE 语义）。
-    let created = card_repo::dedup_scan_same_content(&pool, WS).unwrap();
+    let created = card_repo::dedup_scan_same_content(&pool, &ws).unwrap();
     assert_eq!(created, N - 1, "同哈希组 N 行产 N-1 条 SAME_CONTENT 候选边");
     let edges: i64 = {
         let mut conn = pool.get().unwrap();
@@ -166,14 +184,14 @@ fn concurrent_donor_submit_governance() {
             "SELECT COUNT(*) FROM knowledge_relations r \
              JOIN knowledge_cards c ON c.knowledge_id = r.src_id \
              WHERE c.workspace_id = $1 AND r.relation_type = 'SAME_CONTENT'",
-            &[&WS],
+            &[&ws],
         )
         .unwrap()
         .get(0)
     };
     assert_eq!(edges as usize, N - 1);
     // 扫描幂等（二跑 0 新建）。
-    let created2 = card_repo::dedup_scan_same_content(&pool, WS).unwrap();
+    let created2 = card_repo::dedup_scan_same_content(&pool, &ws).unwrap();
     assert_eq!(created2, 0, "dedup-scan 幂等");
 }
 
@@ -184,7 +202,8 @@ fn donor_cards_review_gates_and_search_predicate() {
         let mut conn = pool.get().unwrap();
         run_migrations(&mut conn).unwrap();
     }
-    wipe_workspace(&pool);
+    let ws = ws_for("review-gates");
+    wipe_workspace(&pool, &ws);
 
     // 未计分 approve 拒（质量地板双闸之一）。
     let plain = card_repo::create_card(
@@ -194,6 +213,7 @@ fn donor_cards_review_gates_and_search_predicate() {
             vec![],
             "caller-gate",
             "cli",
+            &ws,
         ),
     )
     .unwrap();
@@ -226,6 +246,7 @@ fn donor_cards_review_gates_and_search_predicate() {
             vec![RiskFlag::PossiblePromptInjection],
             "caller-gate",
             "cli",
+            &ws,
         ),
     )
     .unwrap();
@@ -260,6 +281,7 @@ fn donor_cards_review_gates_and_search_predicate() {
             vec![],
             "caller-good",
             "mcp",
+            &ws,
         ),
     )
     .unwrap();
@@ -308,7 +330,7 @@ fn donor_cards_review_gates_and_search_predicate() {
     let approved_count: i64 = conn
         .query_one(
             "SELECT COUNT(*) FROM knowledge_cards WHERE workspace_id = $1 AND review_status = 'APPROVED'",
-            &[&WS],
+            &[&ws],
         )
         .unwrap()
         .get(0);
@@ -317,7 +339,7 @@ fn donor_cards_review_gates_and_search_predicate() {
         .query(
             "SELECT knowledge_id FROM knowledge_cards WHERE workspace_id = $1 \
              AND review_status <> 'APPROVED' AND donor_caller_id IS NOT NULL",
-            &[&WS],
+            &[&ws],
         )
         .unwrap()
         .iter()

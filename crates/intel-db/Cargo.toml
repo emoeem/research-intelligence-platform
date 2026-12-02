@@ -27,6 +27,11 @@ runtime-gateway = { workspace = true }
 document-router = { workspace = true }
 # Report IR v1 is validated by its single-source schema before feedback ingestion.
 report-engine = { path = "../report-engine" }
+# P5 可复现面：ResearchRunManifest 契约与确定性完备性评估的**单一来源**在本
+# crate（research-engine::reproducibility），持久化与采集在 intel-db。
+# 依赖方向单向：research-engine 只依赖 domain/serde/jsonschema/sha2，不依赖
+# 任何存储 crate，故 intel-db → research-engine 不构成回路（Cargo 已验）。
+research-engine = { path = "../research-engine" }
 
 [[bin]]
 name = "rp-kc"
@@ -51,3 +56,11 @@ path = "src/bin/rp-db-migrate.rs"
 [[bin]]
 name = "rp-ingest"
 path = "src/bin/rp-ingest.rs"
+
+[[bin]]
+name = "rp-manifest"
+path = "src/bin/rp-manifest.rs"
+
+[[bin]]
+name = "rp-report"
+path = "src/bin/rp-report.rs"

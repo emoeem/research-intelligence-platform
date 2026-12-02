@@ -31,8 +31,8 @@ use tool_engine::Engine;
 use tool_registry::{Options, Registry};
 
 const IMAGE_TAG: &str = "localhost/rip-tool-coreutils:latest";
-/// P3-1 首建、P3-4 op 分派改造后重建的 digest（containerfiles/README.md 台账）。
-const IMAGE_DIGEST: &str = "49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf";
+/// Rust/PyO3 core_hash 最终 wrapper 镜像 digest（containerfiles/README.md 台账）。
+const IMAGE_DIGEST: &str = "dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9";
 
 const FIVE_TOOLS: [&str; 5] = [
     "rip.core.file_meta",
@@ -232,30 +232,43 @@ fn five_tools_end_to_end_with_artifact_reconciliation() {
     assert_eq!(data["type"], json!("text"));
     assert_eq!(data["size_bytes"].as_u64(), Some(sample.len() as u64));
 
-    // 2) hash（与宿主 sha256sum 对账）
-    place_input(&ws_root, "rn-p34-hash", "sample.txt", sample);
-    let outcome = dispatch_and_run(
-        &pool,
-        &engine,
-        &ws_root,
-        &image,
-        "rip.core.hash",
-        "rn-p34-hash",
-        json!({"path": "/task/in/sample.txt", "algorithm": "sha256"}),
-        1048576,
-    );
-    assert_eq!(
-        outcome.envelope.status,
-        ToolRunStatus::Succeeded,
-        "{:?}",
-        outcome.envelope.error
-    );
-    let data = outcome.envelope.result.as_ref().unwrap();
-    assert_eq!(
-        data["digest"].as_str().unwrap(),
-        tool_registry::hash::sha256_hex(sample.as_bytes()),
-        "hash must match engine-side sha256 of the input bytes"
-    );
+    // 2) hash：四种兼容算法逐一与 Python hashlib 参考值对账。
+    for (algorithm, expected_digest) in [
+        (
+            "sha256",
+            "9978c0c18c1eaa23634cd0caa1d907710afef7ce4d595a0648d15821fd60e892",
+        ),
+        ("sha1", "75632f42d9dbc8bfbccf01ca6b9b181b6b20b812"),
+        (
+            "sha512",
+            "36e148f0ed4e1c27b67579ffeaa9207a855eaafb1e3f93bae7f1ad4a0032a9824b2c40cd59e889953c9245b9aa59162b9a9efeede308e4eeb287f77ce7459359",
+        ),
+        ("md5", "ca82ad0dda2f07b71e542a97175aeee6"),
+    ] {
+        let run_id = format!("rn-p34-hash-{algorithm}");
+        place_input(&ws_root, &run_id, "sample.txt", sample);
+        let outcome = dispatch_and_run(
+            &pool,
+            &engine,
+            &ws_root,
+            &image,
+            "rip.core.hash",
+            &run_id,
+            json!({"path": "/task/in/sample.txt", "algorithm": algorithm}),
+            1048576,
+        );
+        assert_eq!(
+            outcome.envelope.status,
+            ToolRunStatus::Succeeded,
+            "{:?}",
+            outcome.envelope.error
+        );
+        assert_eq!(
+            outcome.envelope.result.as_ref().unwrap()["digest"],
+            json!(expected_digest),
+            "{algorithm} must match the Python hashlib reference digest"
+        );
+    }
 
     // 3) compress gzip（产物 sha256 与表对账）
     place_input(&ws_root, "rn-p34-gz", "sample.txt", sample);
@@ -347,7 +360,7 @@ fn five_tools_end_to_end_with_artifact_reconciliation() {
     assert_eq!(data["valid"], json!(true));
     assert_eq!(data["items"].as_i64(), Some(2));
 
-    // 开发库副本对账：五 run 全 SUCCEEDED + tool 表 5 行。
+    // 开发库副本对账：八 run 全 SUCCEEDED + tool 表仍有五行。
     let rows: Vec<(String, String)> = pool
         .with_conn(|c| {
             let mut stmt = c.prepare("SELECT run_id, status FROM tool_run")?;
@@ -358,7 +371,7 @@ fn five_tools_end_to_end_with_artifact_reconciliation() {
             Ok::<Vec<_>, database::rusqlite::Error>(rows)
         })
         .unwrap();
-    assert_eq!(rows.len(), 5, "five runs expected: {rows:?}");
+    assert_eq!(rows.len(), 8, "eight runs expected: {rows:?}");
     assert!(rows.iter().all(|(_id, s)| s == "SUCCEEDED"));
     let tool_count: i64 = pool
         .with_conn(|c| c.query_row("SELECT COUNT(*) FROM tool", [], |r| r.get(0)))

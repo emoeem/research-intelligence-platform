@@ -1,0 +1,134 @@
+{
+  "schema_version": "1",
+  "id": "rip.security.trivy.config",
+  "name": "Offline Infrastructure Configuration Check",
+  "version": "0.1.0",
+  "kind": "tool",
+  "family": "source_code",
+  "description": "Use the pinned host Trivy binary to inspect one staged Dockerfile or IaC file with embedded checks only; automatic check updates and telemetry are disabled.",
+  "runtime": {
+    "type": "native_rust",
+    "binary": "/usr/bin/trivy",
+    "binary_sha256": "4f285f999767068ece9be5a5d1dd3eabd8c523c632d0c185b13a194c637e7e4e",
+    "capability_ref": "security.trivy",
+    "argv_template": [
+      "config",
+      "--skip-check-update",
+      "--disable-telemetry",
+      "--config",
+      "",
+      "--ignorefile",
+      "",
+      "--cache-dir",
+      "{{tmp_dir}}/trivy-cache",
+      "--format",
+      "json",
+      "--output",
+      "{{out_dir}}/trivy-config.json",
+      "--timeout",
+      "45s",
+      "{{input_path}}"
+    ],
+    "result_mode": "file"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "input_path"
+    ],
+    "properties": {
+      "input_path": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A single staged configuration file inside the run's in/ directory; never a remote URL or host path."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "exit_code",
+      "stdout_bytes",
+      "stdout_capped",
+      "artifacts"
+    ],
+    "properties": {
+      "exit_code": {
+        "type": "integer",
+        "const": 0
+      },
+      "stdout_bytes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "stdout_capped": {
+        "type": "boolean"
+      },
+      "artifacts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "size_bytes",
+            "sha256"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "resources": {
+    "cpu": "1",
+    "memory": "1024Mi",
+    "timeout_seconds": 60,
+    "max_output_bytes": 1048576
+  },
+  "network": {
+    "mode": "none"
+  },
+  "secrets": [],
+  "permission_level": "T0",
+  "idempotent": true,
+  "health": {
+    "probe": {
+      "type": "none"
+    },
+    "on_run_recover": false
+  },
+  "examples": [
+    {
+      "input": {
+        "input_path": "Dockerfile"
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "opensource",
+    "source_path": "/usr/bin/trivy",
+    "license": "Apache-2.0",
+    "dependencies": [
+      "Trivy 0.76.2-1.1 from the host package trivy; binary SHA-256 is pinned in runtime and host capability security.trivy."
+    ],
+    "tested": "Trivy 0.76.2 completed an offline JSON configuration scan of the repository's single PostgreSQL Dockerfile using embedded checks; no network or external target was used.",
+    "known_limits": [
+      "This Manifest only enables the config scanner. Vulnerability scanning is unavailable because no vulnerability database is provisioned or updated.",
+      "Native execution is restricted to trusted, staged configuration files; untrusted input requires an isolated runtime. The native adapter does not provide an OS-level network sandbox."
+    ]
+  }
+}

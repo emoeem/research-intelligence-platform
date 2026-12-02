@@ -1,0 +1,296 @@
+{
+  "schema_version": "1",
+  "id": "rip.knowledge.stix.decode",
+  "name": "MITRE ATT&CK STIX Decoder",
+  "version": "0.1.2",
+  "kind": "tool",
+  "family": "data_processing",
+  "description": "Validate the fixed local MITRE ATT&CK STIX 2.1 bundle and return bounded attack-pattern catalog objects plus a metadata-only graph projection allowlist.",
+  "runtime": {
+    "type": "python_worker",
+    "dispatch_scope": "orchestrator_only",
+    "protocol_version": "1",
+    "worker_name": "stix-decoder-worker",
+    "command": [
+      "python3",
+      "-I",
+      "workers/python/stix_decoder_worker.py"
+    ],
+    "working_dir": "repo://research-platform",
+    "restart": "per_run",
+    "venv": {
+      "path": "workers/python/.venv",
+      "requirements_lock": "workers/python/requirements.lock.txt",
+      "direct_deps": [
+        "stix2"
+      ]
+    }
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "source_sha256",
+      "source_bytes",
+      "object_count",
+      "objects",
+      "graph_objects"
+    ],
+    "properties": {
+      "source_sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "source_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 268435456
+      },
+      "object_count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50000
+      },
+      "objects": {
+        "type": "array",
+        "maxItems": 10000,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "attack-pattern"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "created": {
+              "type": "string"
+            },
+            "modified": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "revoked": {
+              "type": "boolean"
+            },
+            "external_references": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "kill_chain_phases": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "x_mitre_platforms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "x_mitre_domains": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "x_mitre_is_subtechnique": {
+              "type": "boolean"
+            },
+            "x_mitre_deprecated": {
+              "type": "boolean"
+            },
+            "x_mitre_detection": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "graph_objects": {
+        "type": "array",
+        "maxItems": 50000,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "attack-pattern",
+                "vulnerability",
+                "malware",
+                "tool",
+                "intrusion-set",
+                "indicator",
+                "relationship",
+                "course-of-action",
+                "campaign",
+                "x-mitre-detection-strategy"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "external_references": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "revoked": {
+              "type": "boolean"
+            },
+            "x_mitre_deprecated": {
+              "type": "boolean"
+            },
+            "is_family": {
+              "type": "boolean"
+            },
+            "malware_types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tool_types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pattern_type": {
+              "type": "string"
+            },
+            "valid_from": {
+              "type": "string"
+            },
+            "valid_until": {
+              "type": "string"
+            },
+            "relationship_type": {
+              "type": "string"
+            },
+            "source_ref": {
+              "type": "string"
+            },
+            "target_ref": {
+              "type": "string"
+            },
+            "created": {
+              "type": "string"
+            },
+            "modified": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "first_seen": {
+              "type": "string"
+            },
+            "last_seen": {
+              "type": "string"
+            },
+            "x_mitre_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "resources": {
+    "cpu": "1",
+    "memory": "1024Mi",
+    "timeout_seconds": 180,
+    "max_output_bytes": 64000000
+  },
+  "network": {
+    "mode": "none"
+  },
+  "secrets": [],
+  "permission_level": "T0",
+  "idempotent": true,
+  "health": {
+    "probe": {
+      "type": "worker_ping",
+      "timeout_ms": 2000,
+      "interval_seconds": 300,
+      "degraded_after": 1,
+      "broken_after": 3
+    },
+    "on_run_recover": false
+  },
+  "provenance": {
+    "origin": "rip-native",
+    "source_path": "workers/python/stix_decoder_worker.py",
+    "license": "repo-internal",
+    "dependencies": [
+      "OASIS stix2==3.0.2 (BSD-3-Clause), hash-locked in workers/python/requirements.lock.txt with only local bundle parsing enabled."
+    ],
+    "known_limits": [
+      "Only the fixed enterprise-attack.json file under the orchestrator-selected package root is accepted.",
+      "The worker validates STIX 2.1 and emits the legacy attack-pattern catalog plus a strict metadata-only allowlist for graph candidates; descriptions, indicator patterns and executable content are excluded from graph_objects.",
+      "Graph projection requires an exact APPROVED metadata_only source-rights record and creates CANDIDATE relations only; it never approves graph edges.",
+      "network.mode=none is a policy declaration, not an OS-level network sandbox."
+    ],
+    "tested": "Worker tests validate STIX 2.1 custom properties, graph-object allowlisting, relationship endpoints, malformed and duplicate JSON, size rejection, and deterministic output."
+  },
+  "context": {
+    "summary": "Offline STIX 2.1 decoder for the pinned MITRE ATT&CK catalog and metadata-only graph projection.",
+    "docs": "docs/rip3/RIP3-STIX-LIBRARY-EVALUATION-2026-12-01.md",
+    "tags": [
+      "stix",
+      "mitre-attack",
+      "catalog"
+    ]
+  },
+  "examples": [
+    {
+      "input": {},
+      "output_hint": {
+        "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "source_bytes": 1,
+        "object_count": 1,
+        "objects": [],
+        "graph_objects": []
+      }
+    }
+  ]
+}

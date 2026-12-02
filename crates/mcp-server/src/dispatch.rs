@@ -259,6 +259,16 @@ impl RunChannel {
         let manifest = self
             .manifest_for(tool_id)
             .map_err(|e| err_payload(&e, "VALIDATION"))?;
+        if manifest
+            .pointer("/runtime/dispatch_scope")
+            .and_then(Value::as_str)
+            == Some("orchestrator_only")
+        {
+            return Err(err_payload(
+                &format!("tool {tool_id} is restricted to its owning orchestrator"),
+                "POLICY",
+            ));
+        }
         let runtime_type = manifest
             .get("runtime")
             .and_then(|r| r.get("type"))
@@ -334,8 +344,16 @@ impl RunChannel {
             "python_worker" => {
                 let adapter = build_python_adapter(&manifest, self.working_dir.clone())
                     .map_err(|e| err_payload(&e, "INFRA"))?;
+                // MA-4（D5② 归属链修补 2026-12-01）：caller 已知时走
+                // submit_for_caller，使 tool_run.caller_id 落真实署名；
+                // collab_caller 为 None（直调 CLI、令牌未解析）时与
+                // submit_correlated 逐字等价，列维持 NULL 不伪造。
                 let submitted = engine
-                    .submit_correlated(&request, Some(&submitted_run_id))
+                    .submit_for_caller(
+                        &request,
+                        Some(&submitted_run_id),
+                        self.collab_caller.as_deref(),
+                    )
                     .map_err(rejection_payload)?;
                 execute_via_engine(AdapterCall {
                     engine: &engine,
@@ -1026,6 +1044,7 @@ fn build_python_adapter(
         working_dir,
         restart: RestartPolicy::Pooled,
         extra_env,
+        inherit_environment: true,
         handshake_timeout: Duration::from_secs(10),
         venv_config,
         venv_identity: None,

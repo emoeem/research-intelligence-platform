@@ -1,0 +1,86 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../containerfiles/rip-tool-coreutils",
+  "unit": "core_tools.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "rip-core-hash",
+  "exports": [
+    {
+      "name": "file_digest",
+      "file": "core_tools.py",
+      "line": 101,
+      "params": [
+        {
+          "name": "path",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "algorithm",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "sha256_of",
+      "file": "core_tools.py",
+      "line": 97,
+      "reason": "kept on request"
+    },
+    {
+      "name": "sniff",
+      "file": "core_tools.py",
+      "line": 115,
+      "reason": "kept on request"
+    },
+    {
+      "name": "action_file_meta",
+      "file": "core_tools.py",
+      "line": 132,
+      "reason": "kept on request"
+    },
+    {
+      "name": "action_hash",
+      "file": "core_tools.py",
+      "line": 154,
+      "reason": "kept on request"
+    },
+    {
+      "name": "action_compress",
+      "file": "core_tools.py",
+      "line": 178,
+      "reason": "kept on request"
+    },
+    {
+      "name": "action_convert",
+      "file": "core_tools.py",
+      "line": 239,
+      "reason": "kept on request"
+    },
+    {
+      "name": "action_validate",
+      "file": "core_tools.py",
+      "line": 320,
+      "reason": "kept on request"
+    },
+    {
+      "name": "main",
+      "file": "core_tools.py",
+      "line": 367,
+      "reason": "kept on request"
+    }
+  ],
+  "end_state": "bindings"
+}

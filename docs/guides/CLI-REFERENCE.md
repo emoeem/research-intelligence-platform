@@ -24,7 +24,7 @@
 | rp-agent | agent-engine | Agent 定义与运行 + 步骤/trace 轨迹 | migrations/dev-p7.db | -p agent-engine --bin rp-agent |
 | rp-workflow | workflow-engine | Workflow 定义 CRUD + run 执行与控制 | migrations/dev-p8.db | -p workflow-engine --bin rp-workflow |
 | rp-tool | tool-registry | 工具 validate/register/list/get + run/status/cancel（经 rp-mcp 通道） | 必填 | -p tool-registry --bin rp-tool |
-| rp-plugin | plugin-runtime | 插件生命周期（install/enable/.../review） | 必填 | -p plugin-runtime --bin rp-plugin |
+| rp-plugin | plugin-orchestrator | 插件生命周期与经 ToolRun 编排的知识摄取 | 必填 | -p plugin-orchestrator --bin rp-plugin |
 | rp-context | context-broker | Context 装配/展开/清单/缓存 | migrations/dev-p4.db | -p context-broker --bin rp-context |
 | rp-resolve | resource-engine | 资源库关键词解析 | 必填 | -p resource-engine --bin rp-resolve |
 | rp-search-index | search-engine | FTS5 索引构建与混合检索 | 派生索引库（--index-db） | -p search-engine --bin rp-search-index |

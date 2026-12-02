@@ -582,6 +582,7 @@ impl HostParserProvider {
             working_dir: Some(repo_root),
             restart: RestartPolicy::Pooled,
             extra_env: Vec::new(),
+            inherit_environment: true,
             handshake_timeout: Duration::from_secs(10),
             venv_config: None,
             venv_identity: None,

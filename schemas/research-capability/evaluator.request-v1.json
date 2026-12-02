@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "research-platform/schemas/research-capability/evaluator.request-v1.json",
   "title": "RIP Research Capability Request v1: research.evaluator",
-  "description": "评估能力（Evaluator）请求契约 v1（P7-6 冻结，SESSION-HANDOFF 十追加项 2）。信封结构沿用 schemas/tool-contract/request-v1.json 惯例：protocol_version 恒 1，capability_id 恒为能力名，correlation 携六 ID 关联锚，input 为能力专属载荷。P7-6 交付物为确定性 mock：input 合法性由本 Schema 在派发前校验，实现体为纯函数，不含任何模型调用。",
+  "description": "评估能力（Evaluator）请求契约 v1。信封结构沿用 schemas/tool-contract/request-v1.json 惯例：protocol_version 恒 1，capability_id 恒为能力名，correlation 携六 ID 关联锚，input 为能力专属载荷。当前评估检查从只读 Evidence 数据面计算，不含模型调用。",
   "type": "object",
   "required": [
     "protocol_version",
@@ -32,10 +32,11 @@
       "$ref": "#/$defs/correlation"
     },
     "input": {
-      "description": "评估载荷：被评对象与检查项（1 到 3 项，互异）。",
+      "description": "评估载荷：被评对象、参与检查的 Evidence 引用、成果中的 Evidence 引文与检查项。",
       "type": "object",
       "required": [
         "subject",
+        "evidence_refs",
         "checks"
       ],
       "additionalProperties": false,
@@ -43,21 +44,92 @@
         "subject": {
           "$ref": "#/$defs/subject"
         },
+        "evidence_refs": {
+          "description": "只读 Evidence 数据面的证据 ID；不在数据面中的 ID 计为缺失。",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "citation_refs": {
+          "description": "被评成果中出现的 Evidence ID 引文；仅检查是否包含于 evidence_refs 且存在于只读数据面。",
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "freshness_policy": {
+          "description": "选择 freshness 检查时必填；as_of 固定评估时点，避免当前时间导致不可复现评分。",
+          "type": "object",
+          "required": [
+            "as_of",
+            "max_age_days"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "as_of": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "max_age_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            }
+          }
+        },
         "checks": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 3,
+          "maxItems": 6,
           "uniqueItems": true,
           "items": {
             "type": "string",
             "enum": [
               "completeness",
+              "evidence_coverage",
+              "citation_integrity",
               "provenance_coverage",
-              "consistency"
+              "consistency",
+              "freshness"
+            ]
+          }
+        },
+        "reproducibility_manifest": {
+          "$ref": "#/$defs/reproducibility_manifest",
+          "description": "Versioned Research Run Manifest. It supports audit reconstruction, execution replay readiness and result comparison; its presence alone does not prove a replay occurred."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "freshness"
+                }
+              }
+            },
+            "required": [
+              "checks"
+            ]
+          },
+          "then": {
+            "required": [
+              "freshness_policy"
             ]
           }
         }
-      }
+      ]
     }
   },
   "$defs": {
@@ -108,6 +180,147 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        }
+      }
+    },
+    "retrieved_document": {
+      "type": "object",
+      "required": [
+        "document_id",
+        "rank",
+        "content_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "content_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "reproducibility_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "run_id",
+        "captured_at",
+        "execution_mode"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "1"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "task_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "normalized_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "research_plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "planner_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt_bundle_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "model_provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_parameters_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tool_manifest_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tool_binary_digests": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "runtime_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retrieval_index_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "knowledge_snapshot_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "retrieved_documents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrieved_document"
+          }
+        },
+        "source_evidence_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "workflow_definition_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "execution_trace_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "environment_metadata_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "final_report_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "nondeterministic_components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "execution_mode": {
+          "type": "string",
+          "enum": [
+            "host",
+            "container",
+            "mixed"
+          ]
         }
       }
     }

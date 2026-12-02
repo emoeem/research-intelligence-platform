@@ -1,18 +1,14 @@
 import { translateUi } from "../../i18n";
-/** Research Tasks 列表（P5-1，Phase 5 §4.5.B 首版）：/api/tasks 真实列表 +
- *  状态/类型/文本过滤（客户端过滤：服务端列表面无 q 参数，分母如实显示）+
- *  行点击进入任务详情（URL 深链接 /research/tasks/:taskId）。三态统一。
- *
- *  注意：本页数据是 research_task 的 RTIS ETL 只读镜像（P5-0 审计结论 G2）；
- *  编排容器（创建/暂停/恢复/取消）随 P5-2 验证契约批次交付，本版不渲染
- *  不可用的操作按钮。 */
+/** Research Tasks list and RTIS-backed creation form. The imported SQLite task
+ *  table remains a read-only projection; creation delegates to the RTIS CLI. */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import { apiSend, ApiError } from "../../lib/api";
 import { useApi } from "../../lib/hooks";
 import { EmptyPanel, ErrorPanel, PageHeader, SkeletonPanel } from "../../components/ui";
 import { CountChips, DataTable, FilterSearch, FilterSelect } from "../../components/data";
-import { ReadOnlyState } from "../../components/feedback/StatePanels";
 import { FilterBuilder, type FilterRule } from "../../components/data/FilterBuilder";
 import {
   RESEARCH_TASK_STATES,
@@ -24,10 +20,18 @@ import {
 
 export function ResearchTasksPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [stateFilter, setStateFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [textFilter, setTextFilter] = useState("");
   const [advancedFilters, setAdvancedFilters] = useState<FilterRule[]>([]);
+  const [objective, setObjective] = useState("");
+  const [target, setTarget] = useState("");
+  const [taskType, setTaskType] = useState("recon");
+  const [authorizedAssets, setAuthorizedAssets] = useState("");
+  const [excludedAssets, setExcludedAssets] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const list = useApi<ResearchTaskList>("/api/tasks?limit=200");
 
   const items = list.data?.items ?? [];
@@ -73,6 +77,34 @@ export function ResearchTasksPage() {
     });
   }, [items, stateFilter, typeFilter, textFilter, advancedFilters]);
 
+  async function createTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreating(true);
+    setCreateError(null);
+    const splitAssets = (value: string) =>
+      value
+        .split(/[,\n]/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+    try {
+      const created = await apiSend<{ item: ResearchTaskRow }>("POST", "/api/tasks", {
+        objective: objective.trim(),
+        target: target.trim(),
+        task_type: taskType,
+        authorized_assets: splitAssets(authorizedAssets),
+        excluded_assets: splitAssets(excludedAssets),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["api", "/api/tasks?limit=200"] });
+      if (created.item?.task_id) {
+        void navigate(`/research/tasks/${encodeURIComponent(created.item.task_id)}`);
+      }
+    } catch (sendError) {
+      setCreateError(sendError instanceof ApiError ? sendError.message : translateUi("未知错误"));
+    } finally {
+      setCreating(false);
+    }
+  }
+
   if (list.loading) {
     return (
       <div>
@@ -96,17 +128,92 @@ export function ResearchTasksPage() {
         title={translateUi("研究任务")}
         actions={
           <span className="badge badge-ghost">
-            {translateUi("数据源：/api/tasks（RTIS 任务镜像，只读）")}
+            {translateUi("任务真源：RTIS；导入镜像只读")}
           </span>
         }
       />
 
-      <div className="mb-3">
-        <ReadOnlyState
-          label={translateUi("只读镜像")}
-          detail={translateUi("此列表来自 RTIS 研究任务镜像；此处不会创建、暂停或取消任务。")}
-        />
-      </div>
+      <form
+        onSubmit={(event) => void createTask(event)}
+        className="mb-4 rounded-surface border border-edge bg-base-100 p-4"
+        aria-label={translateUi("创建研究任务")}
+      >
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="form-control gap-1 md:col-span-2">
+            <span className="text-xs text-muted">{translateUi("研究目标")} *</span>
+            <textarea
+              className="textarea textarea-bordered w-full"
+              value={objective}
+              onChange={(event) => setObjective(event.target.value)}
+              maxLength={2000}
+              rows={3}
+              required
+            />
+          </label>
+          <label className="form-control gap-1">
+            <span className="text-xs text-muted">{translateUi("目标 / 范围")}</span>
+            <input
+              className="input input-sm input-bordered w-full"
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              maxLength={2048}
+            />
+          </label>
+          <label className="form-control gap-1">
+            <span className="text-xs text-muted">{translateUi("任务类型")}</span>
+            <select
+              className="select select-sm select-bordered"
+              value={taskType}
+              onChange={(event) => setTaskType(event.target.value)}
+            >
+              {["recon", "vuln", "exploit", "internal", "full"].map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-control gap-1">
+            <span className="text-xs text-muted">{translateUi("授权资产声明")}</span>
+            <textarea
+              className="textarea textarea-bordered w-full font-mono text-xs"
+              value={authorizedAssets}
+              onChange={(event) => setAuthorizedAssets(event.target.value)}
+              placeholder="example.test"
+              rows={2}
+            />
+          </label>
+          <label className="form-control gap-1">
+            <span className="text-xs text-muted">{translateUi("排除资产")}</span>
+            <textarea
+              className="textarea textarea-bordered w-full font-mono text-xs"
+              value={excludedAssets}
+              onChange={(event) => setExcludedAssets(event.target.value)}
+              placeholder="out-of-scope.example"
+              rows={2}
+            />
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-3xl text-[11px] text-muted">
+            {translateUi(
+              "资产范围会写入 RTIS 任务记录；声明不代表授权审核通过，创建任务不会启动扫描或工具执行。",
+            )}
+          </p>
+          <button
+            className="btn btn-primary btn-sm"
+            type="submit"
+            disabled={creating || !objective.trim()}
+          >
+            {creating ? translateUi("创建中…") : translateUi("创建任务")}
+          </button>
+        </div>
+        {createError ? (
+          <p role="alert" className="mt-2 text-xs text-error">
+            {createError}
+          </p>
+        ) : null}
+      </form>
       {items.length === 0 ? (
         <EmptyPanel text={list.data?.message ?? translateUi("暂无研究任务。")} />
       ) : (

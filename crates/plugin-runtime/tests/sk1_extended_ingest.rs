@@ -158,9 +158,16 @@ fn three_extended_kinds_dry_run_ingest_and_idempotence() {
     let (pool, pkg, manifest, _rt) = setup("dry");
 
     // dry-run：计数与实跑同构，零落盘。
-    let dry =
-        ingest_knowledge_source_with_opts(&pool, &manifest, &pkg, &IngestOptions { dry_run: true })
-            .unwrap();
+    let dry = ingest_knowledge_source_with_opts(
+        &pool,
+        &manifest,
+        &pkg,
+        &IngestOptions {
+            dry_run: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert!(dry.dry_run);
     assert_eq!(
         dry.counts.get("catalog_entry"),

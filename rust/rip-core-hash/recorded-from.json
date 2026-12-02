@@ -1,0 +1,14 @@
+{
+  "unit": "core_tools.py",
+  "files": 1,
+  "fingerprint": "d5bd15f424f9f0f2",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 6,
+  "cases_hash": "51f8ca1f7c73fab7",
+  "generated": 6,
+  "dropped": 0,
+  "inapplicable": 0
+}

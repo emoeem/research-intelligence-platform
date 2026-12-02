@@ -64,6 +64,11 @@
             "podman_vm", "podman_host", "python_worker", "native_rust",
             "mcp_client", "http_api", "cli_adapter", "remote_runner"
           ]
+        },
+        "dispatch_scope": {
+          "description": "Optional direct-dispatch restriction. orchestrator_only tools can be invoked only by their owning orchestrator, not generic ToolRun entrypoints.",
+          "type": "string",
+          "enum": ["direct", "orchestrator_only"]
         }
       },
       "allOf": [

@@ -41,6 +41,10 @@ pub struct PythonWorkerConfig {
     pub restart: RestartPolicy,
     /// 追加环境变量（如 WORKER_ALLOW_DEBUG=1 调试面、WORKER_CACHE_DIR 重定向）。
     pub extra_env: Vec<(String, String)>,
+    /// 是否继承父进程环境。`false` 时以 `env_clear` 起进程，只保留
+    /// [`Self::extra_env`] 显式声明的键（STIX 解码 Worker 要求「未声明的
+    /// 环境变量一律拒绝」，继承会让宿主环境泄漏进 Worker 判定面）。
+    pub inherit_environment: bool,
     /// 握手超时（默认 10s）。
     pub handshake_timeout: Duration,
     /// venv 治理声明（Manifest runtime.venv additive 投影，RT-2 ADR D5）；
@@ -360,6 +364,9 @@ impl PythonWorkerAdapter {
             .stderr(Stdio::piped());
         if let Some(dir) = &self.config.working_dir {
             cmd.current_dir(dir);
+        }
+        if !self.config.inherit_environment {
+            cmd.env_clear();
         }
         for (k, v) in &self.config.extra_env {
             cmd.env(k, v);

@@ -74,14 +74,14 @@ jobs:
       - name: Phase 7 PostgreSQL integration tests
         run: cargo test --offline -p intel-db --test phase7_maintenance -- --test-threads=1
 
+      - name: Research manifest and pins PostgreSQL integration tests
+        run: cargo test --offline -p intel-db --test run_manifest -- --test-threads=1
+
       - name: PostgreSQL source monitor smoke
         run: python3 scripts/tests/phase7_source_monitor_pg_smoke.py
 
       - name: PostgreSQL backup and recovery gate
         run: python3 scripts/rip_pg_recovery_gate.py --dsn "$RP_TEST_PG_DSN"
-
-      - name: PostgreSQL migration and Phase 7 test count
-        run: cargo test --offline -p intel-db --test phase7_maintenance -- --test-threads=1
 
   rust:
     name: Rust workspace（测试与 clippy 零警告）

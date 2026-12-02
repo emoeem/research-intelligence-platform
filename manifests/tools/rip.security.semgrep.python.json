@@ -1,0 +1,123 @@
+{
+  "schema_version": "1",
+  "id": "rip.security.semgrep.python",
+  "name": "Local Python Static Analysis",
+  "version": "0.1.0",
+  "kind": "tool",
+  "family": "source_code",
+  "description": "Use the pinned host Semgrep environment and local rules to analyze one staged Python source file; no remote rules or target scanning.",
+  "runtime": {
+    "type": "native_rust",
+    "binary": "/media/emo/code/pensting/research-platform/target/debug/rip-semgrep-guard",
+    "binary_sha256": "085851e20747a688aeb70e5c6bd1ecf2bf12ae439544392ade5241d65f8871a0",
+    "capability_ref": "security.semgrep",
+    "argv_template": [
+      "--output",
+      "{{out_dir}}/semgrep-results.json",
+      "{{input_path}}"
+    ],
+    "result_mode": "file"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "input_path"
+    ],
+    "properties": {
+      "input_path": {
+        "type": "string",
+        "minLength": 1,
+        "description": "One staged .py source file inside this ToolRun's in/ directory; maximum size is 5 MB."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "exit_code",
+      "stdout_bytes",
+      "stdout_capped",
+      "artifacts"
+    ],
+    "properties": {
+      "exit_code": {
+        "type": "integer",
+        "const": 0
+      },
+      "stdout_bytes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "stdout_capped": {
+        "type": "boolean"
+      },
+      "artifacts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "size_bytes",
+            "sha256"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "resources": {
+    "cpu": "1",
+    "memory": "1024Mi",
+    "timeout_seconds": 90,
+    "max_output_bytes": 1048576
+  },
+  "network": {
+    "mode": "none"
+  },
+  "secrets": [],
+  "permission_level": "T0",
+  "idempotent": true,
+  "health": {
+    "probe": {
+      "type": "none"
+    },
+    "on_run_recover": false
+  },
+  "examples": [
+    {
+      "input": {
+        "input_path": "analysis.py"
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "opensource",
+    "source_path": "/home/emo/.local/share/uv/tools/semgrep/bin/semgrep",
+    "license": "LGPL-2.1-or-later",
+    "dependencies": [
+      "Semgrep 1.187.0 is provided by the existing uv tool environment; the native guard checks the complete tool and Python runtime tree fingerprint 96e786424ffcb94eb63b0cd284475e728b5a54afa8bf6f28d68715b6e5a5b280 before each scan.",
+      "The repository-native rip-semgrep-guard binary SHA-256 is pinned in runtime; local rules SHA-256 is 021ddfec2c69b0b78be51b8800d3e85645adf4a473f6c0688d28fca67532bf29."
+    ],
+    "tested": "A local ToolRun analyzed one staged Python fixture and emitted the JSON report using only the pinned local rule file; metrics and version checks were disabled.",
+    "known_limits": [
+      "The bundled local rule set currently detects only dynamic eval calls; absence of findings is not a general security approval.",
+      "Only one .py file up to 5 MB is accepted. Remote rules, repositories, URLs, and arbitrary host paths are not accepted.",
+      "network.mode=none is a policy declaration, not an OS-level network sandbox. Semgrep receives no credentials and uses local rules with metrics and version checks disabled; untrusted input must use an isolated runtime."
+    ]
+  }
+}

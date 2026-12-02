@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::ingest::{ingest_knowledge_source_with_opts, IngestOptions, IngestReport};
+use crate::ingest::{
+    ingest_knowledge_source_with_opts, IngestOptions, IngestReport, StixDecodedBundle,
+};
 use crate::RuntimeError;
 
 /// 固定 100ms 重试间隔（避免紧贴重试放大瞬时故障）。
@@ -257,6 +259,43 @@ pub fn sync_knowledge_source(
     package_dir: &Path,
     opts: &SyncOptions,
 ) -> Result<SyncReport, RuntimeError> {
+    sync_with_decoder::<fn(&Value, &Path) -> Result<StixDecodedBundle, RuntimeError>>(
+        pool,
+        manifest,
+        package_dir,
+        opts,
+        None,
+    )
+}
+
+/// 带 STIX 解码注入面的同步入口。
+///
+/// `decode` 为 `Some` 时，命中 `attack_stix_json` 解析器的来源先用上层
+/// （Plugin Orchestrator → Tool Engine 钉住 ToolRun）解码结果，再交给摄取；
+/// 其余来源不受影响。`None` 与 [`sync_knowledge_source`] 等价。
+pub fn sync_knowledge_source_with_stix_decoder<F>(
+    pool: &database::Pool,
+    manifest: &Value,
+    package_dir: &Path,
+    opts: &SyncOptions,
+    decode: Option<&F>,
+) -> Result<SyncReport, RuntimeError>
+where
+    F: Fn(&Value, &Path) -> Result<StixDecodedBundle, RuntimeError> + ?Sized,
+{
+    sync_with_decoder(pool, manifest, package_dir, opts, decode)
+}
+
+fn sync_with_decoder<F>(
+    pool: &database::Pool,
+    manifest: &Value,
+    package_dir: &Path,
+    opts: &SyncOptions,
+    decode: Option<&F>,
+) -> Result<SyncReport, RuntimeError>
+where
+    F: Fn(&Value, &Path) -> Result<StixDecodedBundle, RuntimeError> + ?Sized,
+{
     let started = Instant::now();
     let plugin_id = manifest
         .get("id")
@@ -329,9 +368,36 @@ pub fn sync_knowledge_source(
         return Ok(report); // ok=false 由调用方语义表（limits_exceeded 非空）
     }
 
+    // 3.5) STIX 来源先经注入的解码器（钉住 ToolRun）产出对象面。解码/权利闸
+    // 失败时不冒泡成 Err：按 sync 的失败语义落进 attempts（ok=false），让调用方
+    // 用统一的结构化报告读到 error_code，而不是靠 panic 路径传递。
+    // 非 STIX 来源 decode 不对齐解析器时忽略。
+    let attack_stix_bundle = match decode {
+        Some(decode) if declares_attack_stix_parser(manifest) => {
+            match decode(manifest, package_dir) {
+                Ok(bundle) => Some(bundle),
+                Err(e) => {
+                    report.attempts.push(SyncAttempt {
+                        index: 1,
+                        ok: false,
+                        error_code: Some(e.code.clone()),
+                        error_message: Some(e.message.clone()),
+                    });
+                    report
+                        .partial_failures
+                        .push(format!("stix decode rejected: {}", e.code));
+                    report.elapsed_ms = started.elapsed().as_millis() as u64;
+                    return Ok(report); // ok=false；不落任何条目
+                }
+            }
+        }
+        _ => None,
+    };
+
     // 4) 墙钟预算 + 重试摄取（受控 API：ingest_knowledge_source_with_opts）。
     let opts_ingest = IngestOptions {
         dry_run: opts.dry_run,
+        attack_stix_bundle,
     };
     let total_attempts = opts.retries + 1;
     let mut last_err: Option<RuntimeError> = None;
@@ -395,4 +461,20 @@ pub fn sync_knowledge_source(
     report.ok = report.final_report.is_some() && report.limits_exceeded.is_empty();
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(report)
+}
+
+/// Manifest 是否声明了 `attack_stix_json` 目录解析器。
+fn declares_attack_stix_parser(manifest: &Value) -> bool {
+    manifest
+        .get("capabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|capabilities| {
+            capabilities.iter().any(|capability| {
+                capability.get("type").and_then(Value::as_str) == Some("knowledge_source")
+                    && capability
+                        .pointer("/provides/kinds/catalog_entry/parser")
+                        .and_then(Value::as_str)
+                        == Some("attack_stix_json")
+            })
+        })
 }

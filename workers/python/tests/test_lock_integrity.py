@@ -16,7 +16,7 @@ WORKERS_PY = Path(__file__).resolve().parents[1]
 LOCK = WORKERS_PY / "requirements.lock.txt"
 IN = WORKERS_PY / "requirements.in"
 
-DIRECT_DEPS_IN = ("numpy", "onnxruntime", "tokenizers")
+DIRECT_DEPS_IN = ("numpy", "onnxruntime", "tokenizers", "stix2")
 
 
 def parse_lock_packages(text: str) -> dict:
@@ -84,7 +84,7 @@ class TestLockIntegrity(unittest.TestCase):
         pins = parse_in_pins(IN.read_text(encoding="utf-8"))
         self.assertEqual(
             sorted(pins.keys()), sorted(DIRECT_DEPS_IN),
-            "requirements.in 直接依赖集漂移（须为 numpy/onnxruntime/tokenizers 三件）",
+            "requirements.in 直接依赖集漂移（须为 numpy/onnxruntime/tokenizers/stix2 四件）",
         )
         for name, version in sorted(pins.items()):
             self.assertIn(

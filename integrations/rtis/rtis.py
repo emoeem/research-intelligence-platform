@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -139,7 +140,7 @@ def now_iso() -> str:
 
 
 def new_id(prefix: str = "rtis") -> str:
-    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{os.getpid() % 10000:04d}"
+    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex}"
 
 
 def jload(path: Path, default: Any = None) -> Any:
@@ -1427,16 +1428,25 @@ def cmd_task(args) -> None:
         save_task(t)
         log_event(t["task"]["id"], "task_new", {"objective": args.objective})
         out({"ok": True, "task_id": t["task"]["id"], "status": "CREATED",
-             "next": "rtis.py task transition <id> AUTHORIZATION_REVIEW → profile scan → gate"})
+             "task": t, "next": "rtis.py task transition <id> AUTHORIZATION_REVIEW → profile scan → gate"})
     elif args.task_cmd == "list":
+        if not 1 <= args.limit <= 1000:
+            die("limit must be between 1 and 1000")
         rows = []
         for p in sorted(TASKS_DIR.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
             t = jload(p, {})
-            rows.append({"task_id": t.get("task", {}).get("id"), "status": t.get("task", {}).get("status"),
-                         "objective": (t.get("task", {}).get("objective") or "")[:60],
+            task = t.get("task") or {}
+            rows.append({"task_id": task.get("id"), "title": task.get("title"),
+                         "status": task.get("status"), "target": task.get("target"),
+                         "task_type": task.get("task_type"),
+                         "objective": task.get("objective") or "",
+                         "status_history": task.get("status_history") or [],
+                         "created_at": task.get("created_at"),
+                         "updated_at": task.get("updated_at"),
                          "sufficiency": t.get("knowledge", {}).get("sufficiency"),
                          "workflows": [w.get("id") for w in t.get("planning", {}).get("selected_workflows", [])]})
-        out({"ok": True, "count": len(rows), "tasks": rows[:50]})
+        out({"ok": True, "count": len(rows), "returned": min(len(rows), args.limit),
+             "tasks": rows[:args.limit]})
     elif args.task_cmd == "show":
         t = load_task(args.task_id)
         out({"ok": True, "task": t})
@@ -1591,7 +1601,8 @@ def main() -> None:
     a.add_argument("--type", default="recon", choices=["recon", "vuln", "exploit", "internal", "full"])
     a.add_argument("--authorized", default="")
     a.add_argument("--excluded", default="")
-    sts.add_parser("list")
+    a = sts.add_parser("list")
+    a.add_argument("--limit", type=int, default=50)
     a = sts.add_parser("show"); a.add_argument("task_id")
     a = sts.add_parser("transition"); a.add_argument("task_id"); a.add_argument("state"); a.add_argument("--reason", default="")
 

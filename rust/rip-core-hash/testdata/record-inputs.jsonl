@@ -1,0 +1,6 @@
+{"fn":"file_digest","args":["/dev/null","sha256"]}
+{"fn":"file_digest","args":["/dev/null","sha1"]}
+{"fn":"file_digest","args":["/dev/null","sha512"]}
+{"fn":"file_digest","args":["/dev/null","md5"]}
+{"fn":"file_digest","args":["/dev/null","sha3_256"]}
+{"fn":"file_digest","args":["/dev/null/rip-core-hash","sha256"]}

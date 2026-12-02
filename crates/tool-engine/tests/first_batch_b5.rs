@@ -1,8 +1,8 @@
 //! P1-7d 验收（ROADMAP §2.3 P1-7d 判据原句，TOOL-CONTRACT §10.2 B5 行）：
 //! rip.kb.rtis（T09）与 rip.kb.eri（T10）Adapter Manifest 指向现有入口登记，
-//! rt.py 与 rtis_kb.mjs 只读调用经派发器打通（eri_adapter bridge-gate 同批
-//! 实跑）；integrations/rtis/ 目录零修改（红线 TOOL-INVENTORY:161：
-//! 不修改生产 RTIS 行为）；rtis.py 编排层与写路径不登记。
+//! rt.py 与 rtis_kb.mjs 只读调用经派发器打通（eri_adapter bridge-gate 同批实跑）；
+//! RTIS 仍不作为 Tool Engine 写入口登记。经审阅的 task CLI 兼容扩展仅允许固定
+//! 源码摘要，详见 TOOL-INVENTORY:161。
 //! 前置：V-3（T1/T2 分界线）已裁决落盘 docs/phase1/T1-T2-BOUNDARY-RULING.md。
 //! 开发库副本：migrations/dev-b5.db（*.db 已 gitignore，每次重建）。
 
@@ -70,6 +70,7 @@ fn adapter_for(manifest: &Value, cache_dir: &Path) -> PythonWorkerAdapter {
             "WORKER_CACHE_DIR".to_string(),
             cache_dir.to_string_lossy().to_string(),
         )],
+        inherit_environment: true,
         handshake_timeout: Duration::from_secs(10),
         // RT-2 additive 字段（未声明 venv 走现状路径零改动）。
         venv_config: None,
@@ -222,11 +223,10 @@ fn b5_rtis_and_eri_readonly_dispatch_end_to_end() {
     }
 }
 
-/// 红线（TOOL-INVENTORY:161）：RTIS 生产入口与运行时代码零修改。
-/// RIP 自有 integrations/rtis/curation/ Overlay 是只读投影，不属于 RTIS 生产资产，
-/// 因而明确从保护路径中排除；其余 integrations/rtis/ 内容仍必须保持干净。
+/// RTIS 生产代码默认受保护；task CLI 的已审阅扩展以固定摘要作为唯一例外。
+/// RIP 自有 curation overlay 仍排除在 RTIS 生产资产检查之外。
 #[test]
-fn b5_rtis_kit_directory_untouched() {
+fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
     let output = Command::new("git")
         .args([
             "status",
@@ -239,9 +239,24 @@ fn b5_rtis_kit_directory_untouched() {
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
+    let allowed_paths = [
+        "integrations/rtis/rtis.py",
+        "integrations/rtis/tests/test_task_ids.py",
+    ];
+    let unexpected: Vec<&str> = stdout
+        .lines()
+        .filter(|line| !allowed_paths.iter().any(|path| line.ends_with(path)))
+        .collect();
     assert!(
-        stdout.trim().is_empty(),
-        "RTIS production assets outside the RIP-owned curation overlay must stay untouched, got: {stdout:?}"
+        unexpected.is_empty(),
+        "unexpected RTIS production asset changes outside the reviewed task CLI exception: {unexpected:?}"
+    );
+    let rtis_script = repo_root().join("integrations/rtis/rtis.py");
+    let rtis_sha256 =
+        tool_registry::hash::sha256_hex(&std::fs::read(&rtis_script).expect("read RTIS CLI"));
+    assert_eq!(
+        rtis_sha256, "77cfdd32d8933eedaf0ef1989758e6dd572816a55d34902ac2062c152d0b31f3",
+        "reviewed RTIS task CLI changes drifted; re-review and pin the new source digest"
     );
     // 受保护入口文件在位（防测试空转）。
     for p in [

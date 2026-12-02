@@ -1,0 +1,32 @@
+[package]
+publish = false
+name = "plugin-orchestrator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Upper-level orchestration connecting Plugin Runtime ingestion to governed ToolRuns"
+autobins = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+audit-engine = { workspace = true }
+database = { workspace = true }
+domain = { workspace = true }
+intel-db = { path = "../intel-db" }
+plugin-registry = { workspace = true }
+plugin-runtime = { workspace = true }
+resource-engine = { workspace = true }
+serde_json = { workspace = true }
+tool-engine = { workspace = true }
+tool-registry = { workspace = true }
+
+[[bin]]
+name = "rp-graph"
+path = "src/bin/rp-graph.rs"
+
+[[bin]]
+name = "rp-graph-review"
+path = "src/bin/rp-graph-review.rs"

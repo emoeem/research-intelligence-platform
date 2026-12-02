@@ -504,10 +504,17 @@ fn phase7_candidate_state_update_failure_rolls_back_card_and_review() {
         )
         .unwrap()
         .get(0);
+    // 触发器按行隔离：注入点只对本次测试的 candidate 生效。表是全库共享的，
+    // 无差别注入会让同一二进制里并行跑的其它 promotion 测试莫名失败
+    // （实测：并发晋升测试读到 0 张卡而非 1 张）。隔离键必须是具体行。
     conn.batch_execute(
-        "DROP TRIGGER IF EXISTS fail_candidate_promotion_trigger ON knowledge_feedback_candidates;
-         DROP FUNCTION IF EXISTS fail_candidate_promotion();
-         CREATE OR REPLACE FUNCTION fail_candidate_promotion() RETURNS trigger AS $$
+        "DROP TRIGGER IF EXISTS fail_candidate_promotion_trigger ON knowledge_feedback_candidates;",
+    )
+    .unwrap();
+    conn.batch_execute("DROP FUNCTION IF EXISTS fail_candidate_promotion();")
+        .unwrap();
+    conn.execute(
+        "CREATE OR REPLACE FUNCTION fail_candidate_promotion() RETURNS trigger AS $$
          BEGIN
            IF NEW.review_status = 'PROMOTED' THEN
              RAISE EXCEPTION 'injected candidate update failure';
@@ -515,13 +522,19 @@ fn phase7_candidate_state_update_failure_rolls_back_card_and_review() {
            RETURN NEW;
          END;
          $$ LANGUAGE plpgsql;",
+        &[],
     )
     .unwrap();
-    conn.batch_execute(
+    // WHEN 子句把注入面钉到具体行：CREATE TRIGGER 不接受绑定参数，因此把
+    // candidate id 作为字面量内联（id 由平台生成，先转义单引号）。
+    let candidate_literal = candidate.replace('\'', "''");
+    conn.batch_execute(&format!(
         "CREATE TRIGGER fail_candidate_promotion_trigger
          BEFORE UPDATE ON knowledge_feedback_candidates
-         FOR EACH ROW EXECUTE FUNCTION fail_candidate_promotion();",
-    )
+         FOR EACH ROW
+         WHEN (OLD.candidate_id = '{candidate_literal}')
+         EXECUTE FUNCTION fail_candidate_promotion();"
+    ))
     .unwrap();
     drop(conn);
 

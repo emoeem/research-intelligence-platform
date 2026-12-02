@@ -116,15 +116,16 @@ describe("workspaces 数据模型（P7-1 十一工作区 + WSW-3 websec 第十�
 
   it("路由与工作区数据一一对应且无重复（十二工作区 + 总览 + RIP3 文档中心 + Research 子页 tab）", () => {
     const routes = ["/", ...WORKSPACES.flatMap((workspace) => workspace.tabs.map((tab) => tab.to))];
-    // Dashboard 的 entry 即「/」：列表含一次重复，去重后为 27 条工作区路由
+    // Dashboard 的 entry 即「/」：列表含一次重复，去重后为 30 条工作区路由
     //（12 工作区主路由 + RIP3 P1-2 文档中心 tab 挂 Knowledge 第二 tab
     // + P5-1 Research 三子页 tab：tasks/assets/knowledge + P5-6 验证计划
-    // 子页 plans + P5-9b 证据档 evidence 与覆盖矩阵 coverage 子页
+    // 子页 plans + P5 人工 qrel 评审子页 + P5-9b 证据档 evidence 与覆盖矩阵 coverage 子页
     // + WSW-2 批次 Settings 两个子页 tab：settings/wsw-proxy 与
     //   settings/wsw-cert（W2-D8 代理状态页 + 证书状态页）
     // + WSW-3 起步两 tab（History/Repeater），后续 M5 扩展 Passive Audit、
     //   WebSocket、Fuzzer、Decoder、Comparer 五个工作台视图。
-    expect(new Set(routes).size).toBe(27);
+    // + P6 技能库 tab（/skills，125 条 RTIS 技能此前无任何读面）。
+    expect(new Set(routes).size).toBe(30);
     for (const route of [
       "/",
       "/projects",
@@ -132,11 +133,15 @@ describe("workspaces 数据模型（P7-1 十一工作区 + WSW-3 websec 第十�
       "/research/tasks",
       "/research/assets",
       "/research/knowledge",
+      "/research/qrel-review",
       "/research/plans",
       "/research/evidence",
       "/research/coverage",
       "/knowledge",
       "/documents",
+      "/skills",
+      // + P6 报告台账 tab（/research/reports，报告落库 12 份却无任何读面）。
+      "/research/reports",
       "/tools",
       "/plugins",
       "/agents",

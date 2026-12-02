@@ -7,7 +7,7 @@
 use research_engine::capabilities::citation::{CitationCapability, CitationInput, CitationStyle};
 use research_engine::capabilities::discovery::{DiscoveryCapability, DiscoveryInput};
 use research_engine::capabilities::evaluator::{
-    EvaluatorCapability, EvaluatorCheck, EvaluatorInput, SubjectKind, SubjectRef,
+    EvaluatorCapability, EvaluatorCheck, EvaluatorInput, FreshnessPolicy, SubjectKind, SubjectRef,
 };
 use research_engine::capabilities::extraction::{
     EvidenceKind, ExtractionCapability, ExtractionInput,
@@ -82,6 +82,8 @@ fn sample_inputs() -> [(&'static str, Value); 7] {
             "research.evaluator",
             json!({
                 "subject": {"kind": "synthesis", "id": "syn-0123456789abcdef"},
+                "evidence_refs": ["ev-alpha-001", "ev-beta-002"],
+                "citation_refs": ["ev-alpha-001"],
                 "checks": ["completeness", "provenance_coverage", "consistency"]
             }),
         ),
@@ -626,7 +628,10 @@ fn citation_markers_follow_style_and_order() {
 #[test]
 fn evaluator_scores_shape_heuristics() {
     let correlation = sample_correlation();
-    // 规范前缀：三项全 100，verdict PASS。
+    let evidence = vec!["ev-alpha-001".to_string(), "ev-beta-002".to_string()];
+
+    // 规范前缀 + 三项结构检查全 100：overall 100，但完整质量维度未评估，
+    // 判定必须仍是 INCOMPLETE（不能用结构分冒充质量结论）。
     let (canonical, _, _) = EvaluatorCapability::run(
         &correlation,
         EvaluatorInput {
@@ -634,6 +639,10 @@ fn evaluator_scores_shape_heuristics() {
                 kind: SubjectKind::Synthesis,
                 id: "syn-0123456789abcdef".to_string(),
             },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
             checks: vec![
                 EvaluatorCheck::Completeness,
                 EvaluatorCheck::ProvenanceCoverage,
@@ -643,11 +652,20 @@ fn evaluator_scores_shape_heuristics() {
     )
     .expect("valid input must succeed");
     assert_eq!(canonical.overall_score, 100);
-    assert_eq!(enum_str(&canonical.verdict), "PASS");
+    assert_eq!(enum_str(&canonical.verdict), "INCOMPLETE");
     assert_eq!(canonical.scores.len(), 3);
     assert!(canonical.scores.iter().all(|s| s.score == 100 && s.passed));
+    assert_eq!(
+        canonical
+            .unassessed_dimensions
+            .iter()
+            .map(enum_str)
+            .collect::<Vec<_>>(),
+        vec!["accuracy", "source_quality", "reproducibility"],
+        "三项完整质量维度默认都未评估"
+    );
 
-    // 前缀不符：provenance_coverage 40，overall (100+40+100)/3=80，仍 PASS。
+    // 前缀不符：provenance_coverage 40，overall (100+40+100)/3=80；仍 INCOMPLETE。
     let (mismatched, _, _) = EvaluatorCapability::run(
         &correlation,
         EvaluatorInput {
@@ -655,6 +673,10 @@ fn evaluator_scores_shape_heuristics() {
                 kind: SubjectKind::Citation,
                 id: "not-canonical-prefix".to_string(),
             },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
             checks: vec![
                 EvaluatorCheck::Completeness,
                 EvaluatorCheck::ProvenanceCoverage,
@@ -666,7 +688,7 @@ fn evaluator_scores_shape_heuristics() {
     assert_eq!(mismatched.scores[1].score, 40);
     assert_eq!(mismatched.overall_score, 80);
 
-    // 仅 provenance_coverage 且前缀不符：overall 40，verdict REVIEW。
+    // 仅 provenance_coverage 且前缀不符：overall 40，passed=false。
     let (failing, _, _) = EvaluatorCapability::run(
         &correlation,
         EvaluatorInput {
@@ -674,12 +696,17 @@ fn evaluator_scores_shape_heuristics() {
                 kind: SubjectKind::Plan,
                 id: "odd-id".to_string(),
             },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
             checks: vec![EvaluatorCheck::ProvenanceCoverage],
         },
     )
     .expect("valid input must succeed");
     assert_eq!(failing.overall_score, 40);
-    assert_eq!(enum_str(&failing.verdict), "REVIEW");
+    assert!(!failing.scores[0].passed);
+    assert_eq!(enum_str(&failing.verdict), "INCOMPLETE");
 
     // 重复检查项：typed 层 VALIDATION 拒绝。
     let failure = EvaluatorCapability::run(
@@ -689,11 +716,156 @@ fn evaluator_scores_shape_heuristics() {
                 kind: SubjectKind::Plan,
                 id: "plan-x".to_string(),
             },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
             checks: vec![EvaluatorCheck::Completeness, EvaluatorCheck::Completeness],
         },
     )
     .expect_err("duplicate check must fail");
     assert_eq!(failure.category, ErrorCategory::Validation);
+
+    // 无证据不评估：evidence_refs 为空直接 VALIDATION 拒绝。
+    let failure = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-x".to_string(),
+            },
+            evidence_refs: Vec::new(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
+            checks: vec![EvaluatorCheck::Completeness],
+        },
+    )
+    .expect_err("empty evidence must fail");
+    assert_eq!(failure.category, ErrorCategory::Validation);
+    assert_eq!(failure.code, "CAP-EVALUATOR-NO-EVIDENCE");
+}
+
+#[test]
+fn evaluator_evidence_and_citation_coverage_are_structural() {
+    let correlation = sample_correlation();
+    let evidence = vec![
+        "ev-1".to_string(),
+        "ev-2".to_string(),
+        "ev-3".to_string(),
+        "ev-4".to_string(),
+    ];
+
+    // 四条证据只用两条：evidence_coverage = 2/4 = 50，passed=false；
+    // 引文全部可解析：citation_integrity = 100。
+    let (covered, _, _) = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-a".to_string(),
+            },
+            evidence_refs: evidence.clone(),
+            citation_refs: Some(vec!["ev-1".to_string(), "ev-2".to_string()]),
+            freshness_policy: None,
+            reproducibility_manifest: None,
+            checks: vec![
+                EvaluatorCheck::EvidenceCoverage,
+                EvaluatorCheck::CitationIntegrity,
+            ],
+        },
+    )
+    .expect("valid input must succeed");
+    assert_eq!(covered.scores[0].score, 50);
+    assert!(!covered.scores[0].passed);
+    assert_eq!(covered.scores[1].score, 100);
+    assert_eq!(covered.overall_score, 75);
+
+    // 引文含证据集外的悬空 ID：citation_integrity = 1/2 = 50。
+    let (dangling, _, _) = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-b".to_string(),
+            },
+            evidence_refs: evidence.clone(),
+            citation_refs: Some(vec!["ev-1".to_string(), "ev-missing".to_string()]),
+            freshness_policy: None,
+            reproducibility_manifest: None,
+            checks: vec![EvaluatorCheck::CitationIntegrity],
+        },
+    )
+    .expect("valid input must succeed");
+    assert_eq!(dangling.scores[0].score, 50);
+
+    // 声明了空引文清单：无主张可锚 → citation_integrity 0。
+    let (empty_cite, _, _) = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-c".to_string(),
+            },
+            evidence_refs: evidence.clone(),
+            citation_refs: Some(Vec::new()),
+            freshness_policy: None,
+            reproducibility_manifest: None,
+            checks: vec![EvaluatorCheck::CitationIntegrity],
+        },
+    )
+    .expect("valid input must succeed");
+    assert_eq!(empty_cite.scores[0].score, 0);
+    assert!(!empty_cite.scores[0].passed);
+}
+
+#[test]
+fn evaluator_requires_and_honours_freshness_policy() {
+    let correlation = sample_correlation();
+    let evidence = vec!["ev-1".to_string()];
+
+    // 选 freshness 但没给 policy：typed 层 VALIDATION 拒绝。
+    let failure = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-fresh".to_string(),
+            },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: None,
+            checks: vec![EvaluatorCheck::Freshness],
+        },
+    )
+    .expect_err("freshness without policy must fail");
+    assert_eq!(
+        failure.code, "CAP-EVALUATOR-FRESHNESS-POLICY-MISSING",
+        "typed 直调路径也要兜住 Schema allOf 条件"
+    );
+
+    // 给了 policy：freshness 100。as_of 是固定值，评分不受当前时钟影响。
+    let (fresh, _, _) = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-fresh".to_string(),
+            },
+            evidence_refs: evidence,
+            citation_refs: None,
+            freshness_policy: Some(FreshnessPolicy {
+                as_of: "2026-12-01T00:00:00Z".to_string(),
+                max_age_days: 90,
+            }),
+            reproducibility_manifest: None,
+            checks: vec![EvaluatorCheck::Freshness],
+        },
+    )
+    .expect("valid input must succeed");
+    assert_eq!(fresh.scores[0].score, 100);
+    assert!(fresh.scores[0].passed);
 }
 
 // ---------------------------------------------------------------------------
@@ -838,5 +1010,86 @@ fn capability_wordlist_is_complete() {
             }),
             "{id} must match tool_id charset convention"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// P5 可复现性：Manifest 完备性评估进 Evaluator（manifest 只证元数据完备，
+// 不声称执行过重放；三层未全 COMPLETE 时 verdict 必须仍是 INCOMPLETE）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn evaluator_reproducibility_assessment_is_not_a_replay_claim() {
+    let correlation = sample_correlation();
+    let evidence = vec!["ev-1".to_string()];
+
+    // 最小 Manifest：只满足 Schema 必填四项，其余全空 → 三层都不会 COMPLETE。
+    let sparse: research_engine::reproducibility::ResearchRunManifest =
+        serde_json::from_value(json!({
+            "schema_version": "1",
+            "run_id": "rn-test-run-0001",
+            "captured_at": "2026-12-01T00:00:00Z",
+            "execution_mode": "host",
+        }))
+        .expect("minimal manifest must deserialize");
+    let (sparse_out, _, _) = EvaluatorCapability::run(
+        &correlation,
+        EvaluatorInput {
+            subject: SubjectRef {
+                kind: SubjectKind::Synthesis,
+                id: "syn-manifest".to_string(),
+            },
+            evidence_refs: evidence.clone(),
+            citation_refs: None,
+            freshness_policy: None,
+            reproducibility_manifest: Some(sparse),
+            checks: vec![EvaluatorCheck::Completeness],
+        },
+    )
+    .expect("sparse manifest still evaluates");
+    let assessment = sparse_out
+        .reproducibility_assessment
+        .expect("manifest present must yield an assessment");
+    assert!(!assessment.is_complete(), "最小 manifest 不可能三层全完备");
+    assert!(!assessment.missing_fields.is_empty(), "缺字段必须逐条报出");
+    assert!(
+        assessment.replay_note.contains("replay") || assessment.replay_note.contains("重放"),
+        "assessment 必须显式否认重放保证，实际：{}",
+        assessment.replay_note
+    );
+    assert_eq!(
+        enum_str(&sparse_out.verdict),
+        "INCOMPLETE",
+        "Manifest 不完备时不能不完整判定"
+    );
+
+    // Manifest schema_version 非 1：VALIDATION 拒绝（不能静默当完备）。
+    let mut bad = json!({
+        "schema_version": "2",
+        "run_id": "rn-bad",
+        "captured_at": "2026-12-01T00:00:00Z",
+        "execution_mode": "host",
+    });
+    bad["schema_version"] = json!("2");
+    let typed: Result<research_engine::reproducibility::ResearchRunManifest, _> =
+        serde_json::from_value(bad);
+    if let Ok(manifest) = typed {
+        let failure = EvaluatorCapability::run(
+            &correlation,
+            EvaluatorInput {
+                subject: SubjectRef {
+                    kind: SubjectKind::Synthesis,
+                    id: "syn-bad".to_string(),
+                },
+                evidence_refs: evidence,
+                citation_refs: None,
+                freshness_policy: None,
+                reproducibility_manifest: Some(manifest),
+                checks: vec![EvaluatorCheck::Completeness],
+            },
+        )
+        .expect_err("unsupported manifest schema_version must fail");
+        assert_eq!(failure.category, ErrorCategory::Validation);
+        assert_eq!(failure.code, "CAP-EVALUATOR-MANIFEST-INVALID");
     }
 }

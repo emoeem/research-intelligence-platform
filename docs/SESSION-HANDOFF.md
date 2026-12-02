@@ -1,6 +1,136 @@
 # SESSION HANDOFF：跨会话交接文档（RIP 主线）
 
-更新：2026-11-28　用途：新会话接续执行的唯一状态源。配合自动加载的记忆索引（MEMORY.md）使用。
+更新：2026-12-01　用途：新会话接续执行的唯一状态源。配合自动加载的记忆索引（MEMORY.md）使用。
+
+## 2026-12-01 最新执行批次（优先于下方较早的同日记录）
+
+- P2：13 项宿主工具身份审计已完成，详见 `docs/rip3/P2-HOST-TOOL-IDENTITY-AUDIT-2026-12-01.md`。明确识别出 `/usr/bin/httpx` 是 Encode Python HTTPX，不是 ProjectDiscovery httpx。Trivy/Semgrep 保持窄权限；其他网络工具没有因“已安装”而自动开放扫描/利用。
+- Coreutils `file_digest` 已由 Rust/PyO3 接管，范围限于字符串路径与算法；非字符串直接调用保留 Python 语义。rust-anything 差分 6/6、gate 全过（PyO3 held-out fuzz 不支持，未执行）；最终本机镜像 digest 为 `sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9`，五组 JSON/YAML Manifest 同步；最终 digest 的 Gateway→Podman E2E 3/3 通过。
+- P3：MITRE ATT&CK v20.1 的固定快照 rights decision 仅适用于记录的 metadata-only scope。SecLists、OSV、Atomic Red Team、Sigma、HackTricks 按逐文件/逐数据集/逐规则许可门禁处理；本批没有未授权的批量正文摄取。
+- P4：ATT&CK pinned v20.1 计数仍为 706 active（227 base + 479 sub-technique；867 raw attack-pattern，149 revoked，12 deprecated），源文件与固定 commit 字节级一致。报告见 `P4-ATTACK-COUNT-RECONCILIATION-2026-12-01.md`。
+- P4：新增通用 STIX 2.1 Import/Export Worker `rip.knowledge.stix.interop`，通过真实 ToolRun 路径执行，保留 STIX object/relationship/external reference/marking/custom fields；Worker 8/8、orchestrator round-trip ToolRun 3/3。它只做验证/转换，不写图谱；ATT&CK Relationship→RIP graph projection、approved graph export 仍未完成。
+- P4：新增 PostgreSQL V0019，Skill 图谱现在支持 Workflow 与 VerificationRule 类型；Evidence-backed Skill→Workflow/VerificationRule candidate 关系测试通过，仍需显式 review 才能批准。临时 PostgreSQL 17 容器仅用于测试，已清理。
+- Evaluator：六项结构/追溯维度继续基于真实 Evidence 元数据；Accuracy、Source Quality、Full Reproducibility 仍为 INCOMPLETE。没有独立 claim ground truth 和完整 research run manifest 时不得伪造 PASS。
+- P6：隔离 live harness 最新 6/6 Playwright 通过，148 API 请求（143×200、1×401、3×400、1×503、0×5xx）；覆盖 auth、参数拒绝、Evaluator/ground-truth 区分、代表性 accessibility 和 11 个核心页面。Research→ToolRun→Evidence→Report→Recovery 的完整写流程仍未验收。
+- 回归：`cargo test --offline --workspace` PASS；`cargo clippy --offline --workspace --all-targets -- -D warnings` PASS；Python Worker 252/252、Python server 42/42、Web typecheck + Vitest 160/160、Vite production build PASS；PostgreSQL `intel-db --tests` 在临时 PG17 上 91/91 PASS。新增 STIX ToolRun 集成 3/3。
+- 格式：`cargo fmt --all -- --check` 仍被其他既有 dirty files 的格式漂移阻断；本批所有触及 Rust 文件已单独 rustfmt 并检查。没有全仓格式化以免重排用户已有修改。
+- 当前收口报告：`docs/rip3/final-acceptance/RIP3-FINAL-ACCEPTANCE-REPORT.md`。结论仍是 **PARTIAL / NOT PRODUCTION READY**。
+- 安全边界：未执行目标扫描/利用、未对生产 DB 写入、未 bulk ingest 未授权来源；未 commit/push。初始工作树已有大量未提交修改，本批未执行 reset/checkout/clean/stash/rebase；保留所有既有用户改动。
+
+## RIP 3.0 追加状态（2026-12-01）
+
+## 2026-12-01 后续执行结果（覆盖下方较早的同日状态）
+
+- P2 宿主机身份审计新增 `docs/rip3/P2-HOST-TOOL-IDENTITY-AUDIT-2026-12-01.md`：13 项工具能力完成路径、版本、SHA-256、包归属/许可证及包完整性核验；发现 `/usr/bin/httpx` 是 Encode Python HTTPX，不是 ProjectDiscovery httpx，后者当前未安装。仅 Trivy/Semgrep 维持既有窄权限 host 接入，其余网络工具未自动注册或放开目标扫描。
+- P3 MITRE ATT&CK Enterprise v20.1 的固定许可证文本、commit、证据 SHA-256 和 metadata-only attribution 已核实。source-rights APPROVED 与真实摄取仅在临时隔离验收 DB 执行；生产 `platform*.db`、RTIS 数据库及正式 runtime 状态均未修改。SecLists/OSV/Atomic Red Team/Sigma/HackTricks 的未决权利事项仍按原记录处理。
+- P4 真实 ATT&CK v20.1 对账完成：固定 commit `f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7`，本地 55,277,605 bytes 与上游逐字节一致，SHA-256 `539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5`；26,699 STIX objects，867 attack-pattern，149 revoked、12 deprecated，706 active（227 base + 479 sub-technique），active ID 无缺失/非法/重复。通过真实 `rp-plugin ingest` ToolRun 在临时 DB 验证 metadata-only 706 条摄取。报告：`docs/rip3/P4-ATTACK-COUNT-RECONCILIATION-2026-12-01.md`。
+- P4 现有关系模型用 disposable pinned `rip-pg17` 验收：`unified_knowledge_relations` 3/3、`skill_entity_mapping` 2/2；覆盖候选边、Evidence 审批门、来源快照不可变和 Skill→Tool 不自动批准。容器和临时数据卷已清理。通用 STIX 2.1 Import/Export 后续已通过独立 ToolRun worker 实现；ATT&CK Relationship→RIP graph projection 与 approved graph export 仍未实现。
+- P6 新增 `apps/server/selftest_rip3_p6_e2e.sh` 与 Playwright live spec/config。该批初始 5/5，后续加入 axe-core accessibility 检查后最新 6/6 通过；148 次审计请求中 143×200、1×401、3×400（预期校验）、1×503（未配置 QREL 快照），无 5xx。11 个核心工作区无页面错误；四个代表页面无 serious/critical axe 违规。
+- P6 过程中发现并修复 `/api/plugins/trust-policy` 502：`rp_server.py` 默认 Cargo 命令已从旧 `plugin-runtime` 更正为 `plugin-orchestrator`，新增回归测试。Python 后端测试 12/12、Web typecheck、Vitest 160/160、Vite production build 均通过。
+- P6 仍是 PARTIAL：当前验收主要覆盖 API 读面、认证/参数边界和核心页面渲染；完整 Research/ToolRun/Evidence/Graph/STIX 写流程及故障恢复浏览器闭环仍待实现。生产 DB 和 QREL review sidecar 未写入。
+- 完整回归补充（最新复跑）：Rust Workspace 1,525 passed / 0 failed / 6 ignored；baseline-sensitive `workers_directory_untouched_by_tests` 通过显式 SHA-256 allowlist 固定三份既有 dirty worker 文件，不修改 `.git/index`。Clippy 对 8 个受影响 crate 的 all-targets + `-D warnings` 通过。Python server 42/42、Python Worker 252/252；Web typecheck、Vitest 160/160、Vite production build 通过。
+- `cargo fmt --all -- --check` 仍显示其他已修改文件中的既有格式漂移；为避免重排用户已有的大量未提交内容，没有运行全仓格式化。新增/调整的重点文件已做定向格式检查。
+- 新增验收报告：`docs/rip3/P4-RELATION-MAPPING-REPORT-2026-12-01.md`、`P6-API-E2E-REPORT-2026-12-01.md`、`P6-BROWSER-E2E-REPORT-2026-12-01.md`、`EVALUATOR-QUALITY-GAP-REPORT-2026-12-01.md`。
+- 总体收口结论与未完成门禁已汇总至 `docs/rip3/RIP3-FINAL-ACCEPTANCE-REPORT-2026-12-01.md`：当前仍是 PARTIAL / NOT PRODUCTION READY，不得宣布 RIP 3.0 最终完成。
+- P1 Evaluator 的 Accuracy、Source Quality、Full Reproducibility 仍未评估；不得用当前结构评分宣称研究质量 PASS。P3 其他来源的逐数据集权利审批、P4 STIX-to-RIP graph projection/ATT&CK 关系导入/approved graph export、P6 完整写流程均仍是最终验收阻断项。
+
+
+- P0 架构基线文档已落盘：`docs/architecture-3.0/`
+- P1 Planner/Source Discovery 已去除固定流水线与固定目录。
+- P1 Evidence Extraction 已接入只读 SQLite Evidence 数据面；缺失证据、缺少存储或
+  缺少哈希均返回明确执行失败，不伪造成功。
+- Evaluator 已将 completeness、Evidence coverage、citation-anchor integrity、
+  provenance coverage、consistency、freshness 改为基于调用方 Evidence 引用与只读
+  SQLite 元数据评分；Freshness 需显式 as_of/max_age_days，缺失记录按比例扣分，
+  来源锚只包含实际存在的 Evidence。Accuracy、Source Quality 与完整 Reproducibility
+  仍未完成；本轮结果新增 unassessed_dimensions，三个维度未完成时即使结构分 100
+  也返回 INCOMPLETE，PASS 留待完整评估接通后。
+- Research Engine 定向测试通过：17/17。
+- 只读资产核实：生产式本地 SQLite `migrations/platform.db` 中 Knowledge 46、
+  Evidence 700、Tool 20、Skill 125、Research Task 42；此前历史规模数字不得直接
+  当作最新基线。
+- 宿主机工具盘点已有实测版本；P2 新增 `security.trivy` host capability 与
+  `rip.security.trivy.config` Manifest，固定 `/usr/bin/trivy` 完整 SHA-256、
+  `capability_ref`、本地暂存输入与离线配置扫描参数。Manifest 登记契约测试与
+  Tool Engine 实际 ToolRun dispatch/L0 identity probe 覆盖该绑定。Trivy 仅开
+  config scanner，不含漏洞库扫描；
+  Native 不是 OS 网络沙箱，`network:none` 是策略声明而非网络命名空间保证。
+  P2 另登记 `security.semgrep` / `rip.security.semgrep.python`：仅分析 ToolRun
+  暂存的单个 Python 文件，固定本地规则，禁用 metrics/版本检查；native guard
+  每次校验 Semgrep uv 工具树、Python 运行时及规则文件指纹。ToolRun 实际 dispatch
+  与规则命中、L0 identity probe 均有定向测试。其他宿主工具仍须逐项审查；安装
+  不等于登记或批准。禁止由此开放任意目标扫描/利用能力。
+- P3 官方许可审查记录见
+  `docs/rip3/RIP3-SOURCE-LICENSE-REVIEW-2026-12-01.md`：未导入外部语料；
+  HackTricks 保持 hold，Sigma 需保留作者归属，OSV 需逐数据源核权。
+- P4 已将 OASIS `stix2` 3.0.2 加入 `workers/python/requirements.in`，由 uv
+  生成哈希锁并安装到 `workers/python/.venv`；在 Python 3.14.10 验证 STIX 2.1
+  解析及依赖闭包，未安装系统包。解析仅使用本地输入，无 TAXII/network extra。
+  候选评估见 `docs/rip3/RIP3-STIX-LIBRARY-EVALUATION-2026-12-01.md`。
+- P4 新增 `rip.knowledge.stix.decode` Tool Manifest 与 `stix_decoder_worker.py`：
+  固定读取包根 `enterprise-attack.json`，拒绝越界/超限/重复 JSON key，显式按
+  STIX 2.1 验证对象，输出排序后的 attack-pattern 与源 SHA-256/字节数。
+  Worker 通过 Tool Engine/Python Worker Protocol 执行，并清空继承环境，只注入
+  包根路径；worker 允许 Python 在空环境下自动补入 `LC_CTYPE`，拒绝其他额外
+  环境变量。Plugin Runtime 仍不依赖 Tool Engine；新 `plugin-orchestrator` crate
+  拥有 `rp-plugin` CLI，并让直接 ingest 与 source sync 共用同一 ToolRun decoder。
+  source-rights、ingest permission、full upstream commit pin 均在解析前复核；
+  Rust projection 再核对源字节长度与 SHA-256，并保留 ATT&CK ID 去重、
+  revoked/deprecated 筛除和 metadata-only body 清除。合成 STIX 2.1 ToolRun 验收
+  已通过；未读取或摄取未取得单项权利批准的真实 ATT&CK 包。
+- P4 剩余：证据支持关系映射、互操作 STIX 导出/导入、真实 pinned ATT&CK
+  包 active-technique 数量对账与端到端验收尚未完成。
+- P4 验证：Python Worker 全量 244 项通过；`plugin-orchestrator` STIX ToolRun
+  2 项、`plugin-runtime` 40 项及 `tool-engine` Python venv 8 项通过；
+  workspace `cargo check --offline` 通过。`rp-plugin` 由
+  `plugin-orchestrator` release target 构建，SHA-256 为
+  `a19f194fa4f0adc71897ccbf7d869801ef6a7530bebf6278ff8ac1285e4ff4eb`；
+  source-sync JSON/YAML 双格式经 `rp-tool validate` 验证，内容哈希一致。
+- P6 实际 API/浏览器验证：在临时隔离的 SQLite 副本和本地临时令牌上运行
+  `rp_server.py` + Vite API proxy；无令牌返回 401，授权的 overview 与
+  `/api/retrieval-evaluation` 返回 200。浏览器实开 `/research/qrel-review`，
+  验证 live evaluator 快照的 42/301、SHA-256 及 9 项指标渲染；未配置人工
+  reviewer 时 `/api/qrel-review` 返回预期 403，自动评估照常可见。测试服务、
+  数据库副本和审计临时文件已清理；完整生产 API/浏览器流程仍未验收。
+- STIX 依赖审查补充：本地 Python 锁扫描的离线模式库未发现匹配项，但不是
+  实时 PyPI advisory 查询；严格许可脚本不能解析 uv hash-lock 格式，因此
+  核实了所选 venv distribution metadata。workspace 级 RustSec `cargo audit
+  --no-fetch` 对活跃 Cargo.lock 报告 0 漏洞，提示 chrono、paste、
+  unsafe-libyaml 未维护。repo-wide 离线模式扫描中的旧 Serde 命中来自嵌套/
+  历史依赖数据，不对应当前活跃 Cargo.lock。
+- P5 已实现有界人工 qrel 工作流：独立 `.qrel-review-dev` SQLite sidecar、
+  认证 caller allowlist、显式 0–3 等级、追加修订与快照哈希；指标仅在全部可评
+  结果完成人工判断后产出。M4 Batch 001 豁免不可重开；现有 301 行任务文件含
+  299 个可评结果，超过 50 条上限而未导入。用户要求项目自动化工作流不得要求
+  人工 reviewer API key；该页面仅是可选人工真值工具，只有启用该流程才需批准
+  小样本和配置具名 caller。AI 评估必须保留 AI-assisted provenance，不可冒充
+  人工真值。当前没有人工标签或指标。共享 `default` API caller 被拒绝为标注者，
+  若日后启用人工流程必须由平台管理员登记个人 caller/key；自动评估无需此配置。后端
+  QREL 11 项与自动评估 API 6 项后端测试、Web 全套 160 项测试通过；补齐检索
+  评审导航序号的中英日标签映射。sidecar 目录与 SQLite 文件权限分别固定为
+  0700 和 0600。已用不需人工 key 的 `ai-assisted-characterization` 轨实跑既有
+  301 行 v3 快照：MRR 0.9286、nDCG@10 0.9287、Recall@5 0.8017、Recall@10
+  1.0，输出 `human_ground_truth_claim=false`；仅是 AI 辅助表征，不等于 Accuracy
+  真值或人工指标。命令和边界记录在
+  `docs/knowledge-governance/P5-QREL-REVIEW-VERTICAL-SLICE.md`。新增只读
+  `GET /api/retrieval-evaluation` 与页面指标表，默认读已审阅的 v3 AI 快照；
+  限定在知识治理目录、2 MB 上限、拒绝非 AI-assisted 数据，无 reviewer caller/key
+  依赖，也不写人工评审 sidecar 或生产库。
+- Web 回归：`npm test` 23 个测试文件/160 项通过，`npm run typecheck` 与本次
+  修改文件 Prettier 检查通过。覆盖矩阵导航曾因新增可选人工评审页后的序号映射
+  漂移误落到证据页，已同步修复 zh-CN/en-US/ja-JP 标签与路由顺序。该套件仍以
+  前端测试/视觉 mock 为主，不代表全部生产 API 浏览器集成已验收。
+- 完整状态见 `docs/rip3/RIP3-COMPREHENSIVE-CAPABILITY-STATUS.md`。
+- 继续批次：Research Engine 的 Planner、Source Discovery、Evidence Extraction、
+  Verification、Synthesis、Citation 已接真实 SQLite Evidence 或明确失败；Evaluator
+  当前六项结构/锚点/元数据检查已接真实数据，但语义质量维度及最终质量判定仍未完成。
+- RTIS 只读重新计数：k_meta 35、k_event 659、k_relation 48、k_negative 23、
+  k_proposal 1、k_version 15、poc 14729。
+- 宿主工具更新：经授权安装 trivy 0.76.2、katana-pd v1.8.0、
+  interactsh-client v1.4.1、zaproxy 2.17.0；Semgrep 通过 `uv tool install`
+  安装 1.187.0 隔离用户环境。系统 semgrep 包的 launcher 指向缺失 venv，
+  不作为运行入口。未执行扫描或外部目标请求。详见
+  `docs/rip3/RIP3-HOST-TOOL-INVENTORY-2026-12-01.md`。
 
 ## Quality remediation status（2026-11-23 续批）
 
@@ -865,3 +995,140 @@ User decisions: Projects=independent; Research Assets=independent; M7=reference;
   1.32.0 "from versions: none"); host face covers vector/hybrid/semantic
   faces until network returns. rip-nuclei rebuild = re-pull base + build.
   Gates: workspace 206/1491/0 + clippy clean + fmt ok.
+
+
+## RIP 3.0 continuation — 2026-12-01 (execution/verification update)
+
+- Worktree baseline was already heavily modified before this continuation. All pre-existing edits and untracked files were preserved; no reset/checkout/clean/stash/rebase/commit/push was run.
+- Fixed a Rust compile error in `crates/plugin-orchestrator/src/lib.rs`: the STIX source-sync callback previously captured a borrowed `&Pool` across a trait-object lifetime. It now owns a cheap `Pool` clone. `cargo check -p plugin-orchestrator --locked` passes.
+- `cargo fmt -p plugin-orchestrator` and its `--check` pass; `git diff --check` passes. Workspace-wide formatting was not mass-applied because unrelated already-dirty files contain formatting drift.
+- Full Rust workspace regression with `RP_TEST_ALLOWED_WORKERS_SHA256` explicitly pinning the three pre-existing dirty worker files: 1,525 passed, 0 failed, 6 ignored. No Git index modification was needed. Eight affected packages passed Clippy with all targets and `-D warnings`.
+- Python server unittest suite: 42/42 passed. Python Worker unittest suite: 252/252 passed, including STIX decoder/interop tests.
+- Web typecheck passed; Vitest 23 files / 160 tests passed; Vite production build passed.
+- P6 isolated live harness rerun: 6/6 Playwright tests passed; 11 core workspaces opened without page errors or API 5xx. API audit: 148 requests (143 x 200, one expected 401, three expected 400, one expected 503 for deliberately unconfigured QREL source snapshot), zero 5xx. Added axe-core WCAG 2.0/2.1/2.2 A/AA and best-practice scans for home, QREL Review, Knowledge and Tools; no serious/critical violations.
+- P4 generic STIX 2.1 Import/Export ToolRun and round-trip tests are implemented and pass; do not report generic STIX format Import/Export as missing. Remaining P4 blockers are STIX-to-RIP graph projection, ATT&CK relationship candidate ingestion, full typed mapping and approved graph export.
+- P2 remains PARTIAL: 13 host tool identities audited, but network-capable tools remain unregistered until per-tool scope, fixed argv/schema, egress, limits, cancellation and Evidence mapping are accepted. ProjectDiscovery httpx is not installed; `/usr/bin/httpx` is Encode HTTPX.
+- P3 remains PARTIAL: ATT&CK v20.1 rights/metadata-only ingestion was exercised only in an ephemeral acceptance DB. No production rights approval or unapproved bulk ingestion. SecLists, OSV, Sigma, Atomic Red Team, HackTricks and Nuclei templates retain the item/dataset-level gates documented in `docs/rip3/RIP3-SOURCE-LICENSE-REVIEW-2026-12-01.md`.
+- Evaluator remains INCOMPLETE by design: Accuracy requires independent human/ground-truth adjudication; Source Quality requires calibrated assessments; Full Reproducibility requires the complete manifest/replay contract. No synthetic PASS is permitted.
+- P6 remains PARTIAL: current acceptance is the live read/API/browser slice plus accessibility checks, not full A–F business journeys (research create/execute, UI ToolRun, graph/evidence writes, STIX graph flows, failure/recovery).
+- Latest evidence is recorded in `docs/rip3/RIP3-COMPREHENSIVE-CAPABILITY-STATUS.md`, `docs/rip3/RIP3-FINAL-ACCEPTANCE-REPORT-2026-12-01.md` and `docs/rip3/final-acceptance/`. Overall RIP 3.0 remains NOT PRODUCTION READY.
+
+
+## RIP 3.0 continuation — 2026-12-01 (P4 graph / Evaluator reproducibility / P6 live workflows)
+
+### P4 STIX → RIP typed graph projection
+
+- Added Campaign and DetectionStrategy to domain KnowledgeEntityType and PostgreSQL V0022; STIX decoder Manifest is now 0.1.2 and allowlists campaign + x-mitre-detection-strategy metadata.
+- Added custom STIX dictionary handling in stix_decoder_worker.py; Campaign and Detection Strategy metadata is retained without copying descriptions, indicator patterns or executable content.
+- Added explicit relation mapping for DETECTS and Campaign USES; preserved MITIGATED_BY endpoint reversal and SUBTECHNIQUE_OF semantics. Relationships to revoked/deprecated endpoints are counted separately rather than reported as unresolved.
+- Version upgrade gate explicitly permits 0.1.0 → 0.1.1/0.1.2 and 0.1.1 → 0.1.2; unknown jumps and same-version drift remain fail-closed.
+- Real pinned ATT&CK v20.1 package (55,277,605 bytes; commit f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7; SHA-256 539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5) projected into disposable PG17:
+  - 24,760 input STIX objects; 2,767 typed non-Evidence entities; 21,663 Evidence identities; 21,663 candidate relations and 21,663 Evidence links.
+  - Entity types: 706 Attack Pattern, 57 Campaign, 268 Course of Action, 706 Detection Strategy, 748 Malware, 95 Security Tool, 187 Threat Actor.
+  - Relations: 706 DETECTS, 1,477 MITIGATED_BY, 26 REFERENCES, 479 SUBTECHNIQUE_OF, 18,419 USES, 556 USES_TOOL.
+  - Zero unresolved active endpoints; zero unsupported active relationships; 159 inactive-endpoint relationship skips; 171 revoked/deprecated objects skipped; zero approved relations.
+  - A repeated projection creates zero duplicate relations/Evidence links.
+- plugin-orchestrator STIX ToolRun tests: 6/6 passed. intel-db unified_knowledge_relations: 4/4 passed against disposable PG17. Python STIX decoder + interop tests: 15/15 passed.
+- P4 remains PARTIAL: general arbitrary-Bundle typed graph import, additional CWE/CAPEC/Nuclei/PoC/Sigma/Atomic mappings, approved graph export and API/browser governance still remain.
+
+### Evaluator reproducibility foundation
+
+- Added crates/research-engine/src/reproducibility.rs and ResearchRunManifest schema v1.
+- Captures run/task/input/plan/planner/prompt/model/tool/runtime/retrieval/knowledge/source-Evidence/workflow/trace/environment/report identities and hashes; execution_mode supports host/container/mixed.
+- Added canonical manifest SHA-256 and separate Audit Reconstruction / Execution Replay readiness / Result Comparison states with missing-field reporting.
+- Evaluator accepts optional reproducibility_manifest and emits reproducibility_assessment; Reproducibility stays unassessed unless all required metadata is complete. Host-native runs do not require container digest; container/mixed runs do.
+- Research Engine tests 25/25 passed (7 unit + 18 capability-contract tests).
+- This is only the contract and completeness assessment: automatic run capture, durable manifest persistence, replay execution and output diff are still missing. Accuracy and Source Quality remain unassessed; overall Evaluator stays INCOMPLETE.
+
+### P6 live API/browser workflows
+
+- Added authenticated POST /api/research/plans and a draft creation form in ResearchPlansPage.
+- Fixed _rp_verify_json to pass the same RP_DB_PATH and RP_REPO_ROOT as rp_server; the CLI child now reads/writes the same isolated test database as the API.
+- Added a real human-gated Workflow API test: definition PUT → run → awaiting_approval pause → explicit resume → succeeded → trace lookup. It does not dispatch external scanners.
+- Expanded apps/server/selftest_rip3_p6_e2e.sh to 10/10 Playwright tests, including Workflow Studio browser pause/resume. API audit: 185 requests; 177 × 200, 2 × 201, 1 × 401, 4 × 400, 1 expected 503; zero unexpected 5xx. The harness fails on unexpected 5xx and removes temporary data by default.
+- Python server suite 46/46; Python Worker suite 252/252; Web typecheck passed; Vitest 23 files / 160 tests passed; live Playwright 10/10 passed with axe checks reporting no serious/critical violations.
+- P6 remains PARTIAL: ToolRun UI, knowledge review/publish, Skill invocation, Evidence/graph mutation, full research report flow and interrupted-process recovery still require live isolated acceptance.
+
+### Final verification and worktree discipline
+
+- cargo check --offline --workspace: PASS.
+- cargo clippy --offline --workspace --all-targets -- -D warnings: PASS.
+- cargo fmt checks for touched Rust packages: PASS.
+- Prettier check for touched React/Playwright files: PASS.
+- Python py_compile: PASS.
+- git diff --check: PASS.
+- No production DB mutation, external target scan, bulk source ingestion, commit or push. Existing uncommitted user work was preserved; no reset/checkout/clean/stash/rebase was run.
+- Updated acceptance reports are under docs/rip3/final-acceptance/. Overall RIP 3.0 remains NOT PRODUCTION READY.
+
+
+## RIP 3.0 continuation — 2026-12-01 (P4/P6 follow-up)
+
+- Preserved the already-dirty worktree; no reset, checkout, clean, stash, rebase, commit or push was performed. No production SQLite/RTIS/QREL data was written.
+- P4 STIX graph typing was extended with PostgreSQL V0022 Campaign and Detection Strategy identities. Decoder Manifest is 0.1.2; the existing rights-gated ToolRun remains metadata-only.
+- Re-ran the pinned ATT&CK Enterprise v20.1 projection in isolated PostgreSQL: 2,767 typed non-Evidence entities, 21,663 Evidence identities, 21,663 candidate relations and Evidence links; zero unresolved active endpoints, zero unsupported active relationships, 159 inactive-endpoint relationships skipped, 171 revoked/deprecated objects skipped. Second projection was idempotent; zero relations were approved.
+- P4 verification: `plugin-orchestrator --test stix_toolrun` 6/6 passed, including the full pinned bundle projection; `intel-db --test unified_knowledge_relations` 4/4 passed, including Campaign/Detection Strategy typed edges; Research Engine tests 25/25 passed.
+- Added authenticated `POST /api/research/plans` to create draft plans through `rp-verify plan-create`. The child CLI inherits the API's exact `RP_DB_PATH` and `RP_REPO_ROOT`, avoiding accidental writes to a default database. Server unit tests cover validation, bad CLI output and same-database binding (4/4).
+- P6 now exercises draft-plan creation and a real Workflow Studio human gate: definition save → run → awaiting approval → reviewer inject → resume → succeeded → Trace link/lookup.
+- Latest isolated P6 run: 10/10 Playwright tests passed; 185 API requests (177 HTTP 200, two HTTP 201, one expected 401, four expected 400, one expected 503 only for `POST /api/qrel-review/batches` with no reviewer snapshot), zero unexpected 5xx. The harness now rejects any other 5xx, including unexpected 503 responses. axe-core representative-route scans show no serious/critical violations.
+- Regression gates in this continuation: Python server tests 46/46; Python Worker tests 252/252; Web typecheck passed, Vitest 23 files / 160 tests passed, Vite production build passed; Research Engine 25/25; full workspace Clippy passed with `-D warnings`; cargo check --workspace, targeted rustfmt and `git diff --check` passed.
+- Updated P4 relation mapping, P6 API/browser, comprehensive capability and final acceptance reports. RIP 3.0 remains PARTIAL / NOT PRODUCTION READY.
+
+Remaining: P2 per-tool runtime/authorization/Evidence acceptance; P3 source-by-source rights approvals; broader CWE/CAPEC/Nuclei/PoC/Sigma/Atomic typed graph mappings and approved STIX graph export; independent Evaluator Accuracy and Source Quality plus automatic reproducibility capture/persistence/replay; P6 UI ToolRun, Evidence publication, graph/STIX governance and failure/recovery E2E.
+
+## RIP 3.0 continuation — P6 ToolRun and Run data-plane closure (2026-12-01)
+
+- Extended the isolated P6 harness to register exactly one read-only T0 tool, rip.kb.keyword_search, into the temporary AUX_DB. Its manifest is network-mode none; the Python worker queries the repository's local platform.db with SQLite read-only mode. Only workflow/ToolRun state is written to the temporary AUX_DB; no scanner, external target, production DB or QREL sidecar is touched.
+- Verified the complete ToolRun path: Workflow Studio → tool node → Python worker → persisted ToolRun (SUCCEEDED) → workflow_run_node.tool_run_id → /api/runs detail → browser Run detail page. The API acceptance also checks that the ToolRun appears in /api/runs list results and carries the parent workflow Trace ID.
+- This exposed a real /api/runs bug: phase14_source() selected the main database whenever its tool_run table existed, even when the actual row lived in AUX_DB. Added phase14_sources() and made handle_runs() search both stores for details and merge list results; main wins duplicate IDs. Artifact reads also merge across both stores; Evidence reads already did.
+- Added three Python regression tests for aux detail fallback, main/aux list merge with duplicate resolution, and legacy databases without caller_id. Full Python server suite now passes 49/49.
+- Earlier P6 checkpoint: 12/12 Playwright passed, 210 API requests (202 HTTP 200, two HTTP 201, one expected 401, four expected 400, one expected 503 only on POST /api/qrel-review/batches), zero unexpected 5xx. Superseded by the 14/14 final acceptance run recorded below.
+- Updated P6 API/browser, P4 relation, comprehensive capability and final acceptance reports. P6 remains PARTIAL: research-task execution, Evidence publication, graph review/write, STIX graph workflows and failure/recovery still need isolated end-to-end coverage. The tested ToolRun is one read-only T0 capability, not full tool-catalog acceptance.
+
+
+## RIP 3.0 continuation — 2026-12-01 (P6 ToolRun UI/API)
+
+- Added authenticated POST /api/tool-runs and replaced the disabled Tool Detail placeholder with a JSON input editor, Run action, result view, Run detail link and Evidence link.
+- Execution is deliberately limited to repository-owned Manifest tools with kind=tool, permission_level=T0, network.mode=none, no secrets, python_worker runtime, ACTIVE governance and VALIDATED/ENABLED lifecycle. Server checks are authoritative; browser-side disabled state is only a usability hint.
+- The endpoint delegates to existing rp-tool → rp-mcp → Tool Engine. It does not implement another dispatcher and does not write ToolRun rows from Python.
+- ToolRun writes require a separate RP_TOOL_RUN_DB or RP_AUX_DB. The API rejects both resolved-path and same-file/inode equality with RP_DB_PATH, so the main catalog database cannot be used as the ToolRun write store.
+- ToolRun response returns the persisted run ID, status, Evidence ID and execution-policy summary. GET /api/runs reads back the same persisted ToolRun. Tool Detail browser flow was tested end-to-end.
+- The 14-test isolated Playwright suite passed (7 API + 7 browser). Latest API audit: 224 requests; 154 HTTP 200, 4 HTTP 201, 2 HTTP 401, 5 HTTP 400, 1 expected HTTP 503 and 58 expected client-aborted GETs; zero unexpected 5xx/client aborts.
+- Python server suite 55/55 passed; ToolRun API policy tests 6/6 passed; Python Worker suite 252/252 passed; Web typecheck passed; Vitest 23 files / 160 tests passed; Vite production build passed; git diff --check passed.
+- Remaining ToolRun work: status/cancel UI, Evidence detail/hash/provenance verification and broader per-tool acceptance. Mapped caller attribution now persists to tool_run.caller_id. Network-capable/T1+ tools remain blocked from this generic UI entry point.
+- Report: docs/rip3/final-acceptance/P6-TOOLRUN-UI-REPORT.md. P6 remains PARTIAL; RIP 3.0 remains NOT PRODUCTION READY.
+- No production database writes, network scans, exploitation, bulk ingestion, commit or push. Existing user changes were preserved.
+
+## RIP 3.0 continuation — P6 ToolRun acceptance final run (2026-12-01)
+
+- The final isolated P6 harness run passes 14/14 Playwright tests (7 API + 7 browser).
+- The same read-only T0 knowledge-search tool, rip.kb.keyword_search, is now exercised through authenticated direct ToolRun API, Tool Detail UI submission, and Workflow Studio tool-node dispatch. All three paths verify successful ToolRun persistence; browser tests open the Run detail page. Workflow-dispatched runs also preserve parent Trace correlation.
+- The harness now accepts configurable API and browser ports, and Playwright baseURL follows RIP_TEST_WEB_BASE. This avoids colliding with long-running local rp_server instances without killing or modifying them.
+- Latest API audit: 223 requests — 152 HTTP 200, four HTTP 201, two expected 401, five expected 400, 59 expected browser GET cancellations (499), and one expected 503 only for POST /api/qrel-review/batches. All 499s were GETs; zero non-GET client aborts and zero unexpected 5xx.
+- The harness classifies GET cancellation responses separately, rejects non-GET 499s, and fails on any unexpected 5xx/503.
+- P6 remains PARTIAL: broader research task execution, Evidence publication, graph review/write, STIX graph workflows, interrupted-run recovery and wider tool-catalog acceptance remain open.
+
+## RIP 3.0 continuation — P6 caller attribution and Evidence linkage (2026-12-01)
+
+- Separated the temporary legacy bearer token from the mapped API key in the E2E harness. This exercises the multi-key caller-resolution branch rather than the legacy shared "default" caller. Direct ToolRun API tests now verify the named caller is persisted as requested_by/caller_id.
+- Added Evidence assertions: the ToolRun response Evidence ID is present in Run detail evidence records and correlation.evidence_ids; the Tool Detail UI displays the Evidence link.
+- Made Playwright output artifacts unique per harness run under the temporary E2E directory and parameterized both API and web ports. This removes collisions with existing local services and stale trace artifacts.
+- Latest rerun: 14/14 Playwright tests passed. API audit: 226 requests — 156 HTTP 200, four HTTP 201, two expected 401, five expected 400, 58 expected GET cancellations (499), and one expected 503 only on POST /api/qrel-review/batches. All 499s were GETs; zero non-GET aborts and zero unexpected 5xx.
+- Web typecheck, Vitest, Vite build, Python server tests, Python compilation, targeted rustfmt, and git diff --check passed in this continuation. P6 remains PARTIAL and no production database, QREL sidecar or external target was modified.
+
+## RIP 3.0 continuation — final Python server regression pass (2026-12-01)
+
+- Re-ran the complete default unittest discovery command: python -m unittest discover -s apps/server -v.
+- Result: 55 tests passed, 0 failed. This includes the ToolRun policy/dispatch gates, draft-plan creation, main/aux Run list/detail merge, caller filtering, QREL reviewer controls and unified-search API tests.
+- This supersedes the earlier narrower 49-test discovery command recorded in the previous handoff entry.
+
+
+## RIP 3.0 continuation — P6 Evidence detail and provenance link (2026-12-01)
+
+- Fixed the Tool Detail Evidence link: it now opens a real route at /research/evidence/:evidenceId rather than passing an unsupported query parameter to the plan-scoped Evidence list.
+- Unified GET /api/research/evidence/{id}: re-* IDs retain the existing rp-verify evidence-get path; ev-* Tool Engine records are read from the attached AUX DB first, then main DB, using read-only connections.
+- Tool Evidence detail returns the record metadata, SHA-256 content_hash, storage_ref, source_system/source_pk, captured_by/captured_at, permission/sensitivity/governance/lifecycle, trace_id and related run_id. payload_json is parsed only when the current schema actually contains it; absent inline payload is stated honestly rather than fabricated.
+- Added ResearchEvidenceDetailPage with hash/provenance display and Run/Trace navigation. The Tool Detail browser test now clicks the Evidence link, verifies the detail route and 64-hex SHA-256, then opens the associated Run.
+- Added Python tests for AUX preference, SHA-256/source/run provenance, missing records and invalid IDs: 3/3 passed. Full Python server suite: 58/58 passed.
+- Latest isolated Playwright: 14/14 passed (7 API + 7 browser), including direct ToolRun API, caller_id persistence, Evidence detail API/browser, Workflow Studio tool-node and human approval pause/resume. Repeated API audits across the latest runs: 223–226 requests; all HTTP 499s were GET cancellations; zero non-GET client aborts and zero unexpected 5xx.
+- Web typecheck passed; Vitest 23 files / 160 tests passed; Vite production build and axe representative-route checks passed with no serious/critical violations.
+- Remaining Evidence work is limited to fetching and validating full external Storage Ref content; metadata/hash/source/run/trace provenance is now covered. ToolRun status/cancel, knowledge publish/review, graph mutation, broader Skill invocation and interrupted-run recovery remain open.

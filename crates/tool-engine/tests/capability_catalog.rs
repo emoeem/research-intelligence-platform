@@ -99,15 +99,18 @@ fn expected_fingerprint(
 
 #[test]
 fn seed_loads_16_entries_15_available_1_missing() {
+    // P4 新增 security.trivy（pacman trivy 0.76.2）与 security.semgrep
+    // （uv tool semgrep 1.187.0，静态分析落在 rip-semgrep-guard）两条，
+    // 故基线从 16/15 上移到 18/17；missing 仍只有 pdf.mutool 一条。
     let p = provider();
-    assert_eq!(p.len(), 16, "RT-0.5-C §3 十六条全量");
+    assert_eq!(p.len(), 18, "RT-0.5-C §3 十六条 + P4 两条安全工具");
     let all = p.list(&CapabilityFilter::default());
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), 18);
     let available = p.list(&CapabilityFilter {
         status: Some(CapabilityStatus::Available),
         ..Default::default()
     });
-    assert_eq!(available.len(), 15, "RT-0.5-C §4:249 实测口径");
+    assert_eq!(available.len(), 17, "RT-0.5-C §4:249 实测口径 + P4 两条");
     let missing = p.list(&CapabilityFilter {
         status: Some(CapabilityStatus::Missing),
         ..Default::default()
@@ -474,14 +477,14 @@ fn invalidate_marks_stale_with_counts() {
         }),
         1
     );
-    // 全量手动失效 → 其余 14 条（pdftotext/ffmpeg 已 stale）。
+    // 全量手动失效 → 其余 16 条（pdftotext/ffmpeg 已 stale；P4 两条并入全量）。
     assert_eq!(
         p.invalidate(&InvalidationEvent::ManualInvalidate {
             capability_id: None,
         }),
-        14
+        16
     );
-    assert_eq!(p.list(&CapabilityFilter::default()).len(), 16);
+    assert_eq!(p.list(&CapabilityFilter::default()).len(), 18);
 }
 
 #[test]

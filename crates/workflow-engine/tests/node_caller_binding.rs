@@ -325,6 +325,7 @@ impl AgentNodeDriver for LoopBindingDriver {
             LoopConfig {
                 workspace_id: "ws-ma3-binding".to_string(),
                 max_tool_calls: 8,
+                ..LoopConfig::default()
             },
         );
         let loop_ = match &resolved {

@@ -17,7 +17,10 @@
   P8-4 写面追加 /api/workflows put（画布保存：definition-v1 JSON 经
   rp-workflow put 同步子进程落库，版本由存储侧分配递增）与读面 ?id=
   详情逐版 graph 形状（版本历史回看渲染画布）
-- 无任何写端点，默认绑定 127.0.0.1（容器内通过 RP_HOST=0.0.0.0 覆盖）
+- 写端点采用显式白名单与 Bearer/Origin 防护；数据面写入一律委托给
+  rp-tool/rp-workflow/rp-plugin/rp-doc 等既有子进程边界，本文件不直写
+  ToolRun/Workflow/Plugin/Knowledge 主数据表。默认绑定 127.0.0.1
+  （容器内通过 RP_HOST=0.0.0.0 覆盖）
 - Bearer Token 鉴权：配置 RP_AUTH_TOKEN 或 RP_AUTH_TOKEN_FILE 后，
   所有 /api/* 请求必须携带有效令牌（constant-time 比较 + 失败节流）；
   未配置任何令牌时为本地开发模式（鉴权关闭，启动时显著告警）。
@@ -44,6 +47,9 @@
     的 external_api_audit 表列对应）；本文件零 SQL 写纪律不变；
   * 子进程超时口径显式常量：rp-plugin 600s（PLUGIN_SUBPROCESS_TIMEOUT_S）、
     rp-workflow 同步 60s（WORKFLOW_SYNC_TIMEOUT_S）。
+- P6 RTIS Research Task creation: authenticated POST /api/tasks delegates to
+  the RTIS CLI and writes only RTIS task files; research_task remains an
+  imported read-only projection.
 - MA-4 SSE 事件推送面（GET /api/events，docs/rip3/MA-4-TASK.md D1/D2/D3）：
   * 多客户端订阅推送：进程内订阅注册表（threading.Lock + deque + 条件变量）
     + 单 tail 轮询 daemon 线程扇出（首个订阅者惰性启动；无订阅者自动退出；
@@ -69,6 +75,8 @@
 - RP_PORT            监听端口，默认 7800
 - RP_HOST            监听地址，默认 127.0.0.1
 - RP_DB_PATH         数据库路径，默认仓库内 migrations/platform.db
+- RP_RTIS_ROOT       RTIS task data root（默认 integrations/rtis）
+- RP_RTIS_SCRIPT     RTIS CLI path（默认 integrations/rtis/rtis.py）
 - RP_AUX_DB          Phase 1-4 数据面只读库（如 migrations/dev-b5.db），缺省不挂载
 - RP_AUTH_TOKEN      明文令牌（优先）
 - RP_AUTH_TOKEN_FILE 令牌文件路径（默认仓库根 .rp-workbench-token，权限应为 600）
@@ -113,6 +121,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +154,32 @@ BATCH_REVIEW_DSN = (os.environ.get("RP_PLATFORM_PG_DSN") or "").strip()
 BATCH_REVIEW_TIMEOUT_S = int(os.environ.get("RP_BATCH_REVIEW_TIMEOUT_S") or "120")
 KNOWLEDGE_INGESTION_BIN = _repo_path((os.environ.get("RP_INGEST_BIN") or
                                       "target/debug/rp-ingest").strip())
+# 图谱读面（P6）：rp-graph-review 只读子命令，复用 rp-batch-review 的 DSN 口径。
+GRAPH_REVIEW_BIN = _repo_path((os.environ.get("RP_GRAPH_REVIEW_BIN") or
+                               "target/debug/rp-graph-review").strip())
+GRAPH_READ_TIMEOUT_S = int(os.environ.get("RP_GRAPH_READ_TIMEOUT_S") or "45")
+# 导出走真实 STIX 2.1 校验 ToolRun（python_worker），比 stats 的纯 SQL 慢。
+GRAPH_EXPORT_TIMEOUT_S = int(os.environ.get("RP_GRAPH_EXPORT_TIMEOUT_S") or "240")
+GRAPH_BIN = _repo_path((os.environ.get("RP_GRAPH_BIN") or
+                        "target/debug/rp-graph").strip())
+# 单次导出上限。ToolRun 侧 STIX 对象上限也是 10000，这里取更小的默认值：
+# 每次导出都要经过完整 stix2 校验，两万条关系一次性导出会拖过 API 超时。
+GRAPH_EXPORT_DEFAULT_LIMIT = 500
+GRAPH_EXPORT_MAX_LIMIT = 10000
+GRAPH_SOURCE_RE = re.compile(r"[A-Za-z0-9._:-]{1,300}\Z")
+# skill 的 canonical_key 形如 `skill:active-scan`，也接受裸名（调用方手里
+# 往往只有正文 front matter 里的 name）。
+SKILL_GRAPH_SKILL_RE = re.compile(r"(?:skill:)?[A-Za-z0-9._-]{1,200}\Z")
+GRAPH_RELATION_STATUSES = frozenset({"CANDIDATE", "APPROVED", "REJECTED"})
+# 研究报告台账读面（P6）：report_repo 的 load_report / list_reports_by_task
+# 此前只有测试与 maintenance 在用，报告落库了却没有任何读面——链路终点看不见。
+REPORT_BIN = _repo_path((os.environ.get("RP_REPORT_BIN") or
+                         "target/debug/rp-report").strip())
+REPORT_READ_TIMEOUT_S = int(os.environ.get("RP_REPORT_READ_TIMEOUT_S") or "45")
+REPORT_ID_RE = re.compile(r"rep-[A-Za-z0-9._:-]{1,120}\Z")
+TASK_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,200}\Z")
+REPORT_LIST_LIMIT_MAX = 200
+KC_BIN = _repo_path((os.environ.get("RP_KC_BIN") or "target/debug/rp-kc").strip())
 REVIEW_QUEUE_DIR = _repo_path("docs/knowledge-governance")
 CURATED_SEARCH_CATALOG_DB = _repo_path(os.environ.get("RP_SEARCH_CATALOG_DB") or
                                        "migrations/sources-snapshot/catalog.db")
@@ -176,6 +211,49 @@ DOC_BIN = (os.environ.get("RP_DOC_BIN") or "target/debug/rp-doc").strip()
 # RIP3 P5-2 验证编排面：rp-verify 子进程（verification-engine，SQLite 020 运营
 # 面；python 侧零直接 DB 依赖，进程边界即数据边界，rp-doc 惯例同款）。
 VERIFY_BIN = (os.environ.get("RP_VERIFY_BIN") or "target/debug/rp-verify").strip()
+# RTIS task files are the task source of truth; /api/tasks only reads their
+# imported SQLite projection and must never write research_task directly.
+RTIS_SCRIPT = _repo_path(os.environ.get("RP_RTIS_SCRIPT") or "integrations/rtis/rtis.py")
+RTIS_ROOT = _repo_path(os.environ.get("RP_RTIS_ROOT") or "integrations/rtis")
+RTIS_TASK_TIMEOUT_S = 30
+# P6 ToolRun UI write face: the API delegates to the existing rp-tool → rp-mcp
+# path. Runtime state is written only to the explicitly configured AUX/run DB;
+# the main catalog is passed separately and remains read-only to the worker.
+TOOL_BIN = (os.environ.get("RP_TOOL_BIN") or "target/debug/rp-tool").strip()
+TOOL_MCP_BIN = (os.environ.get("RP_MCP_BIN") or "target/debug/rp-mcp").strip()
+TOOL_RUN_DB_PATH = (os.environ.get("RP_TOOL_RUN_DB") or AUX_DB_PATH or "").strip()
+TOOL_MANIFEST_DIRS = (
+    os.environ.get("RP_MANIFEST_DIRS")
+    or "manifests/tools,containerfiles/rip-tool-webresearch,containerfiles/rip-tool-coreutils"
+).strip()
+TOOL_RUN_TIMEOUT_MAX_S = 180
+# status/cancel do not execute a tool: the MCP round-trip is a handshake plus one
+# tools/call, so the budget is a fixed guard against a wedged child, not a tool
+# timeout. It must not inherit TOOL_RUN_TIMEOUT_MAX_S (180s) or an API worker
+# could hang three minutes on a read.
+TOOL_RUN_STATUS_TIMEOUT_S = int(os.environ.get("RP_TOOL_RUN_STATUS_TIMEOUT_S") or 45)
+# P5 bounded qrel review write/read sidecar. The server delegates persistence to
+# a dedicated process and the CLI accepts only this isolated, non-migration store.
+QREL_REVIEW_DB = (os.environ.get("RP_QREL_REVIEW_DB") or os.path.join(
+    APP_DIR, ".qrel-review-dev", "review.sqlite3"
+)).strip()
+QREL_TASK_FILE = (os.environ.get("RP_QREL_TASK_FILE") or "").strip()
+QREL_EVAL_DIR = os.path.realpath(os.path.join(
+    REPO_ROOT, "docs", "knowledge-governance"
+))
+QREL_EVAL_FILE = (os.environ.get("RP_QREL_EVAL_FILE") or os.path.join(
+    QREL_EVAL_DIR, "retrieval-qrel-labeled-v3-2026-11-28.jsonl"
+)).strip()
+QREL_EVAL_MAX_BYTES = 2_000_000
+QREL_EVALUATOR = os.path.join(APP_DIR, "rip_retrieval_evaluator.py")
+QREL_EVALUATOR_TIMEOUT_S = 15
+QREL_HUMAN_CALLERS = {
+    caller.strip()
+    for caller in os.environ.get("RP_QREL_HUMAN_CALLERS", "").split(",")
+    if caller.strip() and caller.strip() != "default"
+}
+QREL_REVIEW_STORE = os.path.join(APP_DIR, "rip_qrel_review_store.py")
+QREL_REVIEW_TIMEOUT_S = 15
 DOC_SUBPROCESS_TIMEOUT_S = int(os.environ.get("RP_DOC_TIMEOUT_S") or 120)
 # RIP3 WSW-2 代理/CA/拦截面（WSW-2-TASK §二；W2-D3/D8）：rp-wsw 子进程
 # （Rust-First；rcgen CA 与 listener 只在 Rust 侧），本文件只做进程编排与
@@ -199,7 +277,7 @@ PLUGIN_BIN = (os.environ.get("RP_PLUGIN_BIN") or "cargo").strip()
 # 未设置 = cargo run 默认前置。
 _raw_bin_args = os.environ.get("RP_PLUGIN_BIN_ARGS")
 PLUGIN_BIN_ARGS = (_raw_bin_args if _raw_bin_args is not None
-                   else "run --offline -q -p plugin-runtime --bin rp-plugin --").split()
+                   else "run --offline -q -p plugin-orchestrator --bin rp-plugin --").split()
 AUTH_FAIL_DELAY = 0.3
 
 API_METRICS_LOCK = threading.Lock()
@@ -544,15 +622,19 @@ def has_column(conn: sqlite3.Connection, schema: str, table: str, column: str) -
     return column in cols
 
 
+def phase14_sources(conn: sqlite3.Connection, table: str) -> list[str]:
+    """返回同时承载该表的 schema（主库在前，aux 补充开发/运行数据）。"""
+    schemas = attached_schemas(conn)
+    return [
+        schema for schema in ("main", "aux")
+        if schema in schemas and table_exists(conn, schema, table)
+    ]
+
+
 def phase14_source(conn: sqlite3.Connection, table: str) -> str | None:
-    """返回某张 Phase 1-4 表应读取的 schema：主库已建表一律主库优先（主库是
-    全量注册面，如 tool=20）；aux 只承载主库未建的表（tool_run/artifact/
-    runtime_node 等尚在 Phase 2-4 开发库副本中的面）；都无则 None。"""
-    if table_exists(conn, "main", table):
-        return "main"
-    if "aux" in attached_schemas(conn) and table_exists(conn, "aux", table):
-        return "aux"
-    return None
+    """兼容单源读面的首选 schema；需要合并运行态记录的端点应使用 phase14_sources。"""
+    sources = phase14_sources(conn, table)
+    return sources[0] if sources else None
 
 
 def phase14_unavailable(conn: sqlite3.Connection, table: str) -> dict:
@@ -916,6 +998,125 @@ def knowledge_ingestion_retry(ingestion_id: str, workspace: str) -> dict:
     )
 
 
+def _qrel_review_json(action: str, *arguments: str) -> dict:
+    command = [
+        sys.executable,
+        QREL_REVIEW_STORE,
+        action,
+        "--db",
+        QREL_REVIEW_DB,
+        *arguments,
+    ]
+    try:
+        proc = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=QREL_REVIEW_TIMEOUT_S,
+            cwd=REPO_ROOT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "qrel_review_timeout", "qrel review store command timed out") from exc
+    except OSError as exc:
+        raise ApiError(502, "qrel_review_store_unavailable", str(exc)) from exc
+    try:
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as exc:
+        raise ApiError(502, "qrel_review_store_bad_output", "qrel review store returned invalid JSON") from exc
+    if proc.returncode != 0:
+        status = payload.get("status", 502)
+        code = str(payload.get("error") or "qrel_review_store_failed")
+        message = str(payload.get("message") or proc.stderr.strip() or code)
+        raise ApiError(status if 400 <= status <= 599 else 502, code, message)
+    return payload
+
+
+def qrel_review_get(batch_id: str | None = None, caller: str | None = None) -> dict:
+    if batch_id:
+        return {
+            **_qrel_review_json("show", "--batch-id", batch_id),
+            "reviewer": caller,
+            "human_review_enabled": caller in QREL_HUMAN_CALLERS,
+        }
+    return {
+        "available": True,
+        "source_configured": bool(QREL_TASK_FILE),
+        "reviewer": caller,
+        "human_review_enabled": caller in QREL_HUMAN_CALLERS,
+        **_qrel_review_json("list"),
+    }
+
+
+def qrel_review_create(body: dict) -> dict:
+    if not isinstance(body, dict) or set(body) != {"batch_id"}:
+        raise ApiError(400, "bad_qrel_review_body", "Only a new batch_id may be supplied")
+    if not isinstance(body.get("batch_id"), str):
+        raise ApiError(400, "bad_batch_id", "batch_id must be a string")
+    batch_id = body["batch_id"].strip()
+    if not QREL_TASK_FILE:
+        raise ApiError(
+            503,
+            "qrel_task_snapshot_not_configured",
+            "Set RP_QREL_TASK_FILE to an ungraded retrieval-qrel-task*.jsonl snapshot",
+        )
+    return _qrel_review_json(
+        "create",
+        "--batch-id",
+        batch_id,
+        "--task-file",
+        QREL_TASK_FILE,
+    )
+
+
+def qrel_review_judge(batch_id: str, body: dict, caller: str | None) -> dict:
+    if not isinstance(body, dict) or set(body) - {"task_key", "grade", "notes"}:
+        raise ApiError(
+            400,
+            "bad_qrel_judgment_body",
+            "Judgment accepts only task_key, explicit grade and notes; annotator comes from the authenticated caller",
+        )
+    if not isinstance(body.get("task_key"), str):
+        raise ApiError(400, "bad_task_key", "task_key must be a string")
+    if "notes" in body and not isinstance(body["notes"], str):
+        raise ApiError(400, "bad_notes", "notes must be a string")
+    task_key = body["task_key"].strip()
+    grade = body.get("grade")
+    notes = body.get("notes", "")
+    if not task_key or len(task_key) > 256:
+        raise ApiError(400, "bad_task_key", "task_key is required and limited to 256 characters")
+    if type(grade) is not int or grade not in (0, 1, 2, 3):
+        raise ApiError(400, "invalid_grade", "Select an explicit integer grade from 0 to 3")
+    if not caller or caller == "-":
+        raise ApiError(403, "authenticated_caller_required", "A verified API caller is required")
+    if caller == "default":
+        raise ApiError(
+            403,
+            "individual_reviewer_identity_required",
+            "The shared legacy caller cannot identify an individual human reviewer",
+        )
+    if caller not in QREL_HUMAN_CALLERS:
+        raise ApiError(
+            403,
+            "human_reviewer_not_allowlisted",
+            "Configure this named authenticated caller in RP_QREL_HUMAN_CALLERS before reviewing",
+        )
+    if len(notes) > 512:
+        raise ApiError(400, "notes_too_long", "notes must be 512 characters or fewer")
+    return _qrel_review_json(
+        "judge",
+        "--batch-id",
+        batch_id,
+        "--task-key",
+        task_key,
+        "--grade",
+        str(grade),
+        "--caller",
+        caller,
+        "--notes",
+        notes,
+    )
+
+
 def handle_review_batches(_conn: sqlite3.Connection, params: dict) -> dict:  # noqa: ARG001
     """GET /api/review-batches：批次列表（各决策状态计数）。"""
     return _rp_batch_review_json(["list"])
@@ -1084,16 +1285,158 @@ def handle_reviews(conn: sqlite3.Connection, params: dict) -> dict:
     }
 
 
+def _rtis_json(extra_args: list[str], timeout_s: int = RTIS_TASK_TIMEOUT_S,
+               missing_task_id: str | None = None) -> dict:
+    """Run the RTIS task CLI against the configured source root."""
+    env = os.environ.copy()
+    env["RTIS_ROOT"] = RTIS_ROOT
+    try:
+        proc = subprocess.run(
+            [sys.executable, RTIS_SCRIPT, *extra_args],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            cwd=REPO_ROOT,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "rtis_cmd_timeout", f"RTIS task command timed out ({timeout_s}s)") from exc
+    except OSError as exc:
+        raise ApiError(502, "rtis_cmd_spawn_failed", f"RTIS task command could not start: {exc}") from exc
+    try:
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, "rtis_cmd_bad_output", f"RTIS task command returned non-JSON output: {exc}") from exc
+    if proc.returncode != 0:
+        error = payload.get("error")
+        if missing_task_id and error == f"任务不存在: {missing_task_id}":
+            raise ApiError(404, "no_task", f"研究任务不存在：{missing_task_id}")
+        raise ApiError(502, "rtis_cmd_failed", str(error or f"RTIS task command exited {proc.returncode}"))
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        raise ApiError(502, "rtis_cmd_bad_result", "RTIS task command did not return a successful JSON object")
+    return payload
+
+
+def _rtis_task_row(value: dict) -> dict:
+    """Project an RTIS task document or list row into the existing /api/tasks shape."""
+    task = value.get("task") if isinstance(value.get("task"), dict) else value
+    task_id = task.get("id") or task.get("task_id")
+    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
+        raise ApiError(502, "rtis_task_bad_result", "RTIS returned a task without a valid task_id")
+    history = task.get("status_history") or []
+    if isinstance(history, str):
+        status_history = history
+    else:
+        status_history = json.dumps(history, ensure_ascii=False)
+    return {
+        "task_id": task_id,
+        "title": task.get("title"),
+        "objective": task.get("objective") or "",
+        "target": task.get("target") or "",
+        "task_type": task.get("task_type"),
+        "state": task.get("status") or task.get("state") or "CREATED",
+        "status_history": status_history,
+        "source_file": f"{task_id}.json",
+        "source_system": "rtis-tasks",
+        "created_at": task.get("created_at"),
+        "updated_at": task.get("updated_at"),
+        "schema_version": 1,
+    }
+
+
+def research_task_create(body: dict) -> dict:
+    """Create a task through RTIS, preserving RTIS as its source of truth."""
+    allowed = {"objective", "target", "task_type", "authorized_assets", "excluded_assets"}
+    unexpected = sorted(set(body) - allowed)
+    if unexpected:
+        raise ApiError(400, "bad_task_fields", f"unsupported task fields: {unexpected}")
+
+    raw_objective = body.get("objective")
+    if not isinstance(raw_objective, str):
+        raise ApiError(400, "bad_task_objective", "objective must be a string")
+    objective = raw_objective.strip()
+    if not objective or len(objective) > 2000 or any(
+        ord(char) < 32 and char not in "\r\n\t" for char in objective
+    ):
+        raise ApiError(400, "bad_task_objective", "objective is required and must be <= 2000 characters")
+
+    raw_target = body.get("target", "")
+    if raw_target is None:
+        raw_target = ""
+    if not isinstance(raw_target, str):
+        raise ApiError(400, "bad_task_target", "target must be a string")
+    target = raw_target.strip()
+    if len(target) > 2048 or any(ord(char) < 32 for char in target):
+        raise ApiError(400, "bad_task_target", "target must be <= 2048 printable characters")
+
+    task_type = body.get("task_type", "recon")
+    if not isinstance(task_type, str) or task_type not in {
+        "recon", "vuln", "exploit", "internal", "full"
+    }:
+        raise ApiError(400, "bad_task_type", "task_type must be recon, vuln, exploit, internal, or full")
+
+    def asset_list(field: str) -> list[str]:
+        values = body.get(field, [])
+        if not isinstance(values, list) or len(values) > 100:
+            raise ApiError(400, f"bad_{field}", f"{field} must be an array of at most 100 strings")
+        cleaned: list[str] = []
+        for value in values:
+            if not isinstance(value, str):
+                raise ApiError(400, f"bad_{field}", f"{field} entries must be strings")
+            item = value.strip()
+            if (
+                not item
+                or len(item) > 500
+                or "," in item
+                or any(ord(char) < 32 for char in item)
+            ):
+                raise ApiError(400, f"bad_{field}", f"{field} entries must be 1..500 printable characters without commas")
+            cleaned.append(item)
+        if len(set(cleaned)) != len(cleaned):
+            raise ApiError(400, f"bad_{field}", f"{field} entries must be unique")
+        return cleaned
+
+    authorized = asset_list("authorized_assets")
+    excluded = asset_list("excluded_assets")
+    overlap = sorted(set(authorized) & set(excluded))
+    if overlap:
+        raise ApiError(400, "task_scope_conflict", f"assets cannot be both authorized and excluded: {overlap}")
+
+    args = ["task", "new", "--objective", objective, "--type", task_type]
+    if target:
+        args.extend(["--target", target])
+    if authorized:
+        args.extend(["--authorized", ",".join(authorized)])
+    if excluded:
+        args.extend(["--excluded", ",".join(excluded)])
+    payload = _rtis_json(args)
+    if (
+        payload.get("status") != "CREATED"
+        or not isinstance(payload.get("task"), dict)
+        or payload.get("task_id") != (payload["task"].get("task") or {}).get("id")
+    ):
+        raise ApiError(502, "rtis_task_create_bad_result", "RTIS did not return the created task document")
+    return {"item": _rtis_task_row(payload["task"]), "source": "rtis"}
+
+
 def handle_tasks(conn: sqlite3.Connection, params: dict) -> dict:
-    # Phase 5（P5-1）Research Workspace 任务详情：?task_id= 单条全字段
-    # （含 status_history 保真 JSON）；镜像表只读语义不变，404 口径与
-    # /api/knowledge?knowledge_id= 一致。
+    # RTIS task files are authoritative; imported rows remain a read-only
+    # projection and are merged so newly-created tasks appear immediately.
     task_id = clean_str(params, "task_id")
     if task_id:
+        if task_id.startswith("rtis-"):
+            try:
+                payload = _rtis_json(["task", "show", task_id], missing_task_id=task_id)
+                return {"available": True, "item": _rtis_task_row(payload.get("task") or {}),
+                        "task_id": task_id, "source": "rtis"}
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
         item = query_one(conn, "SELECT * FROM research_task WHERE task_id = ?", (task_id,))
         if item is None:
             raise ApiError(404, "no_task", f"研究任务不存在：{task_id}")
-        return {"available": True, "item": item, "task_id": task_id}
+        return {"available": True, "item": item, "task_id": task_id, "source": "imported-mirror"}
+
     limit = parse_limit(params)
     total = conn.execute("SELECT COUNT(*) FROM research_task").fetchone()[0]
     by_state = {
@@ -1108,16 +1451,62 @@ def handle_tasks(conn: sqlite3.Connection, params: dict) -> dict:
             conn, "SELECT task_type AS k, COUNT(*) AS n FROM research_task GROUP BY task_type ORDER BY n DESC"
         )
     }
-    items = query_all(
+    db_items = query_all(
         conn,
         "SELECT task_id, title, objective, target, task_type, state, source_file, source_system,"
         " created_at, updated_at, status_history FROM research_task"
         " ORDER BY updated_at DESC, task_id DESC LIMIT ?",
         (limit,),
     )
-    result = {"total": total, "by_state": by_state, "by_type": by_type, "limit": limit, "items": items}
+    db_index = {
+        row["task_id"]: row
+        for row in query_all(conn, "SELECT task_id, state, task_type FROM research_task")
+    }
+    rtis_payload = _rtis_json(["task", "list", "--limit", "1000"])
+    live_items = rtis_payload.get("tasks")
+    if not isinstance(live_items, list):
+        raise ApiError(502, "rtis_task_list_bad_result", "RTIS task list did not return a tasks array")
+
+    merged = {row["task_id"]: row for row in db_items}
+    for raw in live_items:
+        if not isinstance(raw, dict):
+            raise ApiError(502, "rtis_task_list_bad_result", "RTIS task list contains a malformed task")
+        row = _rtis_task_row(raw)
+        previous = db_index.get(row["task_id"])
+        if previous is None:
+            total += 1
+            if row["state"]:
+                by_state[row["state"]] = by_state.get(row["state"], 0) + 1
+            if row["task_type"]:
+                by_type[row["task_type"]] = by_type.get(row["task_type"], 0) + 1
+        else:
+            if previous["state"] != row["state"]:
+                by_state[previous["state"]] = max(0, by_state.get(previous["state"], 0) - 1)
+                by_state[row["state"]] = by_state.get(row["state"], 0) + 1
+            if previous["task_type"] != row["task_type"]:
+                if previous["task_type"]:
+                    by_type[previous["task_type"]] = max(
+                        0, by_type.get(previous["task_type"], 0) - 1
+                    )
+                if row["task_type"]:
+                    by_type[row["task_type"]] = by_type.get(row["task_type"], 0) + 1
+        merged[row["task_id"]] = row
+
+    items = sorted(
+        merged.values(),
+        key=lambda row: (str(row.get("updated_at") or ""), row["task_id"]),
+        reverse=True,
+    )[:limit]
+    result = {
+        "total": total,
+        "by_state": {key: value for key, value in by_state.items() if value},
+        "by_type": {key: value for key, value in by_type.items() if value},
+        "limit": limit,
+        "items": items,
+        "source": "rtis+imported-mirror",
+    }
     if total == 0:
-        result["message"] = "暂无任务：research_task 为空，待 M1 全量数据接入后显示"
+        result["message"] = "暂无研究任务。"
     return result
 
 
@@ -1141,6 +1530,20 @@ TOOL_LIST_COLUMNS = (
     "tool_id, name, kind, lifecycle, governance, install_state, health_state,"
     " permission_level, timeout_s, source_system, created_at, updated_at"
 )
+
+# Skill 目录列：正文正文只经 body 读取端点回读（列表不携带 body，避免
+# 125 条技能正文一次性撑爆响应）。roles/required_tools/knowledge_refs 是
+# JSON 文本列，读取时解析；解析失败保留原文（不静默丢字段）。
+SKILL_LIST_COLUMNS = (
+    "skill_id, name, version, roles, description, when_to_use, enabled,"
+    " governance, lifecycle, source_system, created_at, updated_at"
+)
+
+# Skill 正文回读帽：最大技能正文 android-security-audit.md 48,357 字节；
+# 帽设在 1 MiB 是为了给未来更长的技能留余量，同时防止误读超大文件。
+SKILL_BODY_CAP = 1024 * 1024
+
+SKILL_GOVERNANCE = ("ACTIVE", "QUARANTINED", "REJECTED", "ARCHIVED")
 
 RUN_LIST_COLUMNS = (
     "run_id, tool_id, tool_version, task_id, workspace_id, status, error_category,"
@@ -1710,6 +2113,155 @@ def handle_knowledge(conn: sqlite3.Connection, params: dict) -> dict:
     return result
 
 
+def _skill_row(item: dict) -> dict:
+    """Skill 行的规范化。
+
+    `roles` 是**逗号分隔文本**（migrations/001_init.sql:326 "逗号分隔角色"），
+    不是 JSON 数组——按 JSON 解析会把它变成 {"_raw": "recon"}，读者就看不到
+    role 列表了。`required_tools` / `knowledge_refs` 在 schema 里没有列，
+    这里只做存在性处理，避免未来加列时静默丢字段。
+    """
+    roles = item.get("roles")
+    if isinstance(roles, str):
+        item["roles"] = [r.strip() for r in roles.split(",") if r.strip()]
+    if "enabled" in item:
+        item["enabled"] = bool(item["enabled"])
+    for key in ("required_tools", "knowledge_refs"):
+        if key in item:
+            item[key] = parse_json_or_none(item.get(key))
+    return item
+
+
+def handle_skills(conn: sqlite3.Connection, params: dict) -> dict:
+    """Skill 目录（?skill_id= 详情；q/role/governance 过滤）。
+
+    125 条技能此前在 Web 上完全没有读面：知识库有卡片，工具有目录，技能只有
+    磁盘上的 markdown 和一张 DB 表。技能正文单独经
+    /api/skills/<id>/body 回读（正文平均 8 KiB，列表携带会撑爆响应）。
+    """
+    src = phase14_source(conn, "skill")
+    if src is None:
+        return phase14_unavailable(conn, "skill")
+
+    skill_id = clean_str(params, "skill_id")
+    if skill_id:
+        item = query_one(conn, f"SELECT * FROM {src}.skill WHERE skill_id = ?", (skill_id,))
+        if item is None:
+            raise ApiError(404, "no_skill", f"技能不存在：{skill_id}")
+        return {"available": True, "source": src, "skill": _skill_row(item)}
+
+    keyword = clean_str(params, "q") or clean_str(params, "keyword")
+    role = clean_str(params, "role")
+    governance = check_enum(params, "governance", SKILL_GOVERNANCE)
+    limit = parse_limit(params)
+
+    where, args = [], []
+    if keyword:
+        needle = f"%{like_escape(keyword)}%"
+        like_fields = ["skill_id", "name", "description", "when_to_use", "roles"]
+        where.append("(" + " OR ".join(f"{f} LIKE ? ESCAPE '\\'" for f in like_fields) + ")")
+        args.extend([needle] * len(like_fields))
+    if role:
+        # roles 是逗号分隔文本（001_init.sql:326）。用逗号边界匹配而不是裸
+        # LIKE '%recon%'，否则 "recon" 会命中 "recon-followup" 之类的邻值。
+        where.append(
+            "(roles = ? OR roles LIKE ? ESCAPE '\\' OR roles LIKE ? ESCAPE '\\'"
+            " OR roles LIKE ? ESCAPE '\\')"
+        )
+        esc = like_escape(role)
+        args.extend([role, f"{esc},%", f"%,{esc}", f"%,{esc},%"])
+    if governance:
+        where.append("governance = ?")
+        args.append(governance)
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+
+    total = conn.execute(f"SELECT COUNT(*) FROM {src}.skill {where_sql}", args).fetchone()[0]
+    items = query_all(
+        conn,
+        f"SELECT {SKILL_LIST_COLUMNS} FROM {src}.skill {where_sql}"
+        " ORDER BY updated_at DESC, skill_id DESC LIMIT ?",
+        tuple(args) + (limit,),
+    )
+    for item in items:
+        _skill_row(item)
+    result = {
+        "available": True,
+        "source": src,
+        "total": total,
+        "returned": len(items),
+        "limit": limit,
+        "filters": {"q": keyword, "role": role, "governance": governance},
+        "items": items,
+    }
+    if total == 0:
+        result["message"] = "没有匹配的技能，调整关键词、角色或治理态后重试"
+    return result
+
+
+def _skill_body_path(body_ref: str) -> Path:
+    """把 skill.body_ref 解析成受信根内的真实文件。
+
+    body_ref 是插件安装时写入的**绝对**路径（
+    rip-data/plugins/installed/<plugin>/<version>/skills/<id>.md），不是用户
+    可写字段；但它经数据库行进到本函数，仍按不可信处理：必须落在技能正文根
+    （RP_SKILL_BODY_ROOT，缺省 rip-data/plugins/installed）内，不允许符号
+    链接，必须是常规文件。
+    """
+    if not body_ref or not isinstance(body_ref, str):
+        raise ApiError(404, "skill_body_unavailable", "该技能没有 body_ref")
+    root = Path(SKILL_BODY_ROOT).resolve()
+    candidate = Path(body_ref)
+    if not candidate.is_absolute():
+        candidate = Path(REPO_ROOT) / body_ref
+    candidate = candidate.resolve()
+    if not str(candidate).startswith(str(root) + os.sep):
+        raise ApiError(400, "bad_skill_body_ref", "body_ref 必须落在技能正文根内")
+    if candidate.is_symlink():
+        raise ApiError(400, "bad_skill_body_ref", "body_ref 不允许符号链接")
+    if not candidate.is_file():
+        raise ApiError(404, "skill_body_missing", f"技能正文文件不存在：{body_ref}")
+    return candidate
+
+
+def get_skill_body(skill_id: str) -> dict:
+    """GET /api/skills/<id>/body：按需回读技能正文（markdown 原文）。
+
+    技能列表只给元数据；正文要单独取，这样 125 条技能不会在任何一次列表
+    响应里被全量搬运。返回 body 的同时给出 sha256 与字节数，读者可以自己
+    核对拿到的是哪一份正文。
+    """
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", skill_id):
+        raise ApiError(400, "bad_skill_id", f"非法 skill_id：{skill_id!r}")
+    conn = connect_ro()
+    try:
+        src = phase14_source(conn, "skill")
+        if src is None:
+            raise ApiError(503, "skill_unavailable", "技能表不可读（对应迁移未应用）")
+        row = query_one(
+            conn, f"SELECT skill_id, name, body_ref FROM {src}.skill WHERE skill_id = ?",
+            (skill_id,),
+        )
+    finally:
+        conn.close()
+    if row is None:
+        raise ApiError(404, "no_skill", f"技能不存在：{skill_id}")
+    path = _skill_body_path(row.get("body_ref"))
+    size = path.stat().st_size
+    if size > SKILL_BODY_CAP:
+        raise ApiError(413, "skill_body_too_large",
+                       f"技能正文超单响应帽 {SKILL_BODY_CAP} 字节：{size}")
+    data = path.read_bytes()
+    return {
+        "available": True,
+        "skill_id": row["skill_id"],
+        "name": row["name"],
+        "body": data.decode("utf-8", errors="replace"),
+        "size_bytes": size,
+        "content_sha256": hashlib.sha256(data).hexdigest(),
+        "source_ref": row.get("body_ref"),
+    }
+
+
 def handle_tools(conn: sqlite3.Connection, params: dict) -> dict:
     """工具目录（Phase 1 Registry 面）：?tool_id= 详情含 input/output Schema
     与 tool_version 行；数据面 aux 优先、主库回退，缺表返回真实空态说明。"""
@@ -1889,14 +2441,24 @@ def handle_mcp_catalog(conn: sqlite3.Connection, params: dict) -> dict:
 
 def handle_runs(conn: sqlite3.Connection, params: dict) -> dict:
     """工具运行列表（Phase 2 Run 面）：?run_id= 详情含全字段（JSON 列解析）
-    与 artifact 列表；数据面 aux 优先、主库回退，缺表返回真实空态说明。"""
-    src = phase14_source(conn, "tool_run")
-    if src is None:
+    与 artifact 列表；主库/aux 双库合并，主库同 ID 优先，缺表返回真实空态说明。"""
+    run_sources = phase14_sources(conn, "tool_run")
+    if not run_sources:
         return phase14_unavailable(conn, "tool_run")
+    src = run_sources[0]
 
     run_id = clean_str(params, "run_id")
     if run_id:
-        run = query_one(conn, f"SELECT * FROM {src}.tool_run WHERE run_id = ?", (run_id,))
+        run = None
+        for candidate_src in run_sources:
+            run = query_one(
+                conn,
+                f"SELECT * FROM {candidate_src}.tool_run WHERE run_id = ?",
+                (run_id,),
+            )
+            if run is not None:
+                src = candidate_src
+                break
         if run is None:
             # A workflow run is itself a persisted run record. The /api/runs
             # compatibility endpoint accepts its run_id as well as tool_run ids.
@@ -2020,18 +2582,23 @@ def handle_runs(conn: sqlite3.Connection, params: dict) -> dict:
                 run[column] = parse_json_or_none(run[column])
         artifacts: list = []
         artifacts_note = None
-        artifact_src = phase14_source(conn, "artifact")
-        if artifact_src:
-            artifact_cols = (
-                "artifact_id, run_id, role, uri, sha256, size_bytes, mime_type, provenance, created_at"
-                + (", trace_id" if has_column(conn, artifact_src, "artifact", "trace_id") else "")
-            )
-            artifacts = query_all(
-                conn,
-                f"SELECT {artifact_cols}"
-                f" FROM {artifact_src}.artifact WHERE run_id = ? ORDER BY created_at ASC",
-                (run_id,),
-            )
+        artifact_sources = phase14_sources(conn, "artifact")
+        if artifact_sources:
+            seen_artifacts: set[str] = set()
+            for artifact_src in artifact_sources:
+                artifact_cols = (
+                    "artifact_id, run_id, role, uri, sha256, size_bytes, mime_type, provenance, created_at"
+                    + (", trace_id" if has_column(conn, artifact_src, "artifact", "trace_id") else "")
+                )
+                for artifact in query_all(
+                    conn,
+                    f"SELECT {artifact_cols}"
+                    f" FROM {artifact_src}.artifact WHERE run_id = ? ORDER BY created_at ASC",
+                    (run_id,),
+                ):
+                    if artifact.get("artifact_id") not in seen_artifacts:
+                        artifacts.append(artifact)
+                        seen_artifacts.add(artifact.get("artifact_id"))
         else:
             artifacts_note = "artifact 表不存在（对应迁移未应用），返回空列表"
         result = {"available": True, "source": src, "run": run, "artifacts": artifacts}
@@ -2094,19 +2661,22 @@ def handle_runs(conn: sqlite3.Connection, params: dict) -> dict:
     tool_filter = clean_str(params, "tool_id")
     caller_filter = clean_str(params, "caller")
     limit = parse_limit(params)
-    caller_col_present = has_column(conn, src, "tool_run", "caller_id")
-    if caller_filter and not caller_col_present:
-        # MA-4（D5①）：缺 027 caller 列的旧库 → ?caller= 恒空集（非错误、
-        # 不伪造——P7-5 trace 列同款库水位守卫）。
+    list_sources = [
+        candidate_src for candidate_src in run_sources
+        if not caller_filter or has_column(conn, candidate_src, "tool_run", "caller_id")
+    ]
+    if not list_sources:
+        # MA-4（D5①）：所有可读库均缺 027 caller 列时，?caller= 恒空集。
         return {
             "available": True,
-            "source": src,
+            "source": "+".join(run_sources),
             "total": 0,
             "returned": 0,
             "limit": limit,
             "filters": {"status": status, "tool_id": tool_filter, "caller": caller_filter},
             "items": [],
         }
+
     where, args = [], []
     if status:
         where.append("status = ?")
@@ -2119,16 +2689,34 @@ def handle_runs(conn: sqlite3.Connection, params: dict) -> dict:
         args.append(caller_filter)
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
 
-    total = conn.execute(f"SELECT COUNT(*) FROM {src}.tool_run {where_sql}", args).fetchone()[0]
-    items = query_all(
-        conn,
-        f"SELECT {run_list_columns(conn, src)} FROM {src}.tool_run {where_sql}"
-        " ORDER BY created_at DESC, run_id DESC LIMIT ?",
-        tuple(args) + (limit,),
+    union_ids = " UNION ".join(
+        f"SELECT run_id FROM {candidate_src}.tool_run {where_sql}"
+        for candidate_src in list_sources
     )
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM ({union_ids})",
+        tuple(args) * len(list_sources),
+    ).fetchone()[0]
+
+    items_by_id: dict[str, dict] = {}
+    for candidate_src in list_sources:
+        rows = query_all(
+            conn,
+            f"SELECT {run_list_columns(conn, candidate_src)} FROM {candidate_src}.tool_run {where_sql}"
+            " ORDER BY created_at DESC, run_id DESC LIMIT ?",
+            tuple(args) + (limit,),
+        )
+        for item in rows:
+            items_by_id.setdefault(item["run_id"], item)
+
+    items = sorted(
+        items_by_id.values(),
+        key=lambda item: (item.get("created_at") or "", item.get("run_id") or ""),
+        reverse=True,
+    )[:limit]
     return {
         "available": True,
-        "source": src,
+        "source": "+".join(list_sources),
         "total": total,
         "returned": len(items),
         "limit": limit,
@@ -2230,23 +2818,41 @@ def knowledge_source_stats(conn: sqlite3.Connection) -> dict:
     )
     if table is None:
         return {"available": False, "reason": "knowledge_source_entry_missing"}
+    rights_table = query_one(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='knowledge_source_rights'",
+    )
+    if rights_table is None:
+        return {"available": False, "reason": "knowledge_source_rights_missing"}
     # Plugin versions are immutable ingestion snapshots. Keep their statistics
     # separate so a plugin card/detail for one version never displays totals
     # accumulated across historical versions.
     by_review = query_all(
         conn,
-        "SELECT plugin_id, plugin_version, review_status, COUNT(*) AS n"
-        " FROM knowledge_source_entry GROUP BY plugin_id, plugin_version, review_status",
+        "SELECT e.plugin_id, e.plugin_version, e.review_status, COUNT(*) AS n"
+        " FROM knowledge_source_entry e JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " WHERE r.rights_status='APPROVED'"
+        " GROUP BY e.plugin_id, e.plugin_version, e.review_status",
     )
     by_kind = query_all(
         conn,
-        "SELECT plugin_id, plugin_version, entry_kind, COUNT(*) AS n"
-        " FROM knowledge_source_entry GROUP BY plugin_id, plugin_version, entry_kind",
+        "SELECT e.plugin_id, e.plugin_version, e.entry_kind, COUNT(*) AS n"
+        " FROM knowledge_source_entry e JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " WHERE r.rights_status='APPROVED'"
+        " GROUP BY e.plugin_id, e.plugin_version, e.entry_kind",
     )
     last_seen = query_all(
         conn,
-        "SELECT plugin_id, plugin_version, MAX(last_seen_at) AS last_seen_at"
-        " FROM knowledge_source_entry GROUP BY plugin_id, plugin_version",
+        "SELECT e.plugin_id, e.plugin_version, MAX(e.last_seen_at) AS last_seen_at"
+        " FROM knowledge_source_entry e JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " WHERE r.rights_status='APPROVED'"
+        " GROUP BY e.plugin_id, e.plugin_version",
     )
     stats: dict[str, dict] = {}
     for row in by_review:
@@ -2742,6 +3348,20 @@ def _knowledge_sources_payload(conn: sqlite3.Connection, params: dict) -> dict:
             "items": [],
             "total": 0,
         }
+    rights_table = query_one(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='knowledge_source_rights'",
+    )
+    if rights_table is None:
+        return {
+            "available": False,
+            "reason": "knowledge_source_rights_missing",
+            "message": "knowledge_source_rights 表不存在（需 034 来源权利迁移）",
+            "plugins": [{"plugin_id": p["plugin_id"], "name": p["name"],
+                         "state": p["state"], "license": p["license"]} for p in plugins],
+            "items": [],
+            "total": 0,
+        }
 
     plugin_id = clean_str(params, "plugin_id")
     entry_kind = check_enum(params, "entry_kind",
@@ -2753,38 +3373,56 @@ def _knowledge_sources_payload(conn: sqlite3.Connection, params: dict) -> dict:
 
     where, args = [], []
     if plugin_id:
-        where.append("plugin_id = ?")
+        where.append("e.plugin_id = ?")
         args.append(plugin_id)
     if entry_kind:
-        where.append("entry_kind = ?")
+        where.append("e.entry_kind = ?")
         args.append(entry_kind)
     if review_status:
-        where.append("review_status = ?")
+        where.append("e.review_status = ?")
         args.append(review_status)
     if q_raw:
         needle = f"%{like_escape(q_raw)}%"
-        where.append("(title LIKE ? ESCAPE '\\' OR item_key LIKE ? ESCAPE '\\'"
-                     " OR canonical_url LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')")
+        where.append("(e.title LIKE ? ESCAPE '\\' OR e.item_key LIKE ? ESCAPE '\\'"
+                     " OR e.canonical_url LIKE ? ESCAPE '\\' OR e.description LIKE ? ESCAPE '\\')")
         args.extend([needle, needle, needle, needle])
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
 
     total = conn.execute(
-        f"SELECT COUNT(*) FROM knowledge_source_entry {where_sql}", args
+        "SELECT COUNT(*) FROM knowledge_source_entry e"
+        " JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " AND r.rights_status='APPROVED'"
+        f" {where_sql}",
+        args,
     ).fetchone()[0]
     items = query_all(
         conn,
-        "SELECT plugin_id, plugin_version, corpus_id, entry_kind, item_key, title,"
-        " description, category_path_json, canonical_url, license_status, rights_policy,"
-        " review_status, source_commit, source_url, source_location_json, body_bytes,"
-        " first_seen_at, last_seen_at, meta_json"
-        " FROM knowledge_source_entry"
-        f" {where_sql} ORDER BY plugin_id, entry_kind, item_key LIMIT ?",
+        "SELECT e.plugin_id, e.plugin_version, e.corpus_id, e.entry_kind, e.item_key, e.title,"
+        " e.description, e.category_path_json, e.canonical_url, e.license_status, e.rights_policy,"
+        " e.review_status, e.source_commit, e.source_url, e.source_location_json,"
+        " CASE WHEN r.storage_scope='full_text' AND e.rights_policy='approved_only'"
+        " THEN e.body_bytes ELSE 0 END AS body_bytes,"
+        " e.first_seen_at, e.last_seen_at, e.meta_json,"
+        " r.storage_scope AS rights_storage_scope, r.license_identifier AS rights_license_identifier"
+        " FROM knowledge_source_entry e JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " AND r.rights_status='APPROVED'"
+        f" {where_sql} ORDER BY e.plugin_id, e.entry_kind, e.item_key LIMIT ?",
         tuple(args) + (limit,),
     )
     for item in items:
         item["category_path"] = parse_json_or_none(item.get("category_path_json")) or []
         item["source_location"] = parse_json_or_none(item.get("source_location_json")) or {}
         meta = parse_json_or_none(item.pop("meta_json", None)) or {}
+        can_expose_source_metadata = (
+            item.get("rights_storage_scope") == "full_text"
+            and item.get("rights_policy") == "approved_only"
+        )
+        if not can_expose_source_metadata:
+            meta = {}
         if item.get("entry_kind") == "nuclei_template":
             item["nuclei_template"] = meta.get("nuclei_template") or {}
         cve_record = meta.get("cve_record")
@@ -2797,8 +3435,12 @@ def _knowledge_sources_payload(conn: sqlite3.Connection, params: dict) -> dict:
         item.pop("source_location_json", None)
     summary = query_all(
         conn,
-        "SELECT plugin_id, entry_kind, review_status, COUNT(*) AS n FROM knowledge_source_entry"
-        " GROUP BY plugin_id, entry_kind, review_status ORDER BY plugin_id",
+        "SELECT e.plugin_id, e.entry_kind, e.review_status, COUNT(*) AS n"
+        " FROM knowledge_source_entry e JOIN knowledge_source_rights r"
+        " ON r.plugin_id=e.plugin_id AND r.plugin_version=e.plugin_version"
+        " AND r.source_url=e.source_url AND r.source_commit=COALESCE(e.source_commit,'')"
+        " AND r.rights_status='APPROVED'"
+        " GROUP BY e.plugin_id, e.entry_kind, e.review_status ORDER BY e.plugin_id",
     )
     review_history = []
     audit_table = query_one(
@@ -4143,10 +4785,13 @@ def _rp_verify_json(extra_args: list, timeout_s: int = 60) -> dict:
     error JSON 原样透出 code/message；守卫拒绝也走该通道，不静默）。"""
     import subprocess
 
+    env = os.environ.copy()
+    env["RP_DB_PATH"] = DB_PATH
+    env["RP_REPO_ROOT"] = REPO_ROOT
     try:
         proc = subprocess.run(
             [VERIFY_BIN, *extra_args],
-            capture_output=True, text=True, timeout=timeout_s, cwd=REPO_ROOT,
+            capture_output=True, text=True, timeout=timeout_s, cwd=REPO_ROOT, env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise ApiError(504, "verify_cmd_timeout", f"rp-verify 超时（{timeout_s}s）：{exc}") from exc
@@ -4162,6 +4807,335 @@ def _rp_verify_json(extra_args: list, timeout_s: int = 60) -> dict:
         raise ApiError(502, inner.get("code", "verify_cmd_failed"),
                        inner.get("message", f"rp-verify 退出码 {proc.returncode}"))
     return payload
+
+
+# ---------------------------------------------------------------------------
+# P6 ToolRun UI execution face: T0 + network:none only
+# ---------------------------------------------------------------------------
+
+def _tool_manifest_for_ui(tool_id: str) -> dict:
+    """Load a repository-owned manifest from the fixed native tools directory.
+
+    UI execution is intentionally narrower than MCP: only T0 tools with no
+    network and no secrets are eligible. Network-capable / higher-tier tools
+    remain available through their separately governed workflows, not this
+    generic browser button.
+    """
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._:-]{0,127}", tool_id):
+        raise ApiError(400, "bad_tool_id", "tool_id must be a stable identifier")
+    manifest_path = (Path(REPO_ROOT) / "manifests" / "tools" / f"{tool_id}.json").resolve()
+    manifest_root = (Path(REPO_ROOT) / "manifests" / "tools").resolve()
+    if manifest_root not in manifest_path.parents or not manifest_path.is_file():
+        raise ApiError(404, "tool_manifest_not_found",
+                       f"没有找到受支持的本地 Tool Manifest：{tool_id}")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ApiError(503, "tool_manifest_unreadable", f"Tool Manifest 无法读取：{exc}") from exc
+    if manifest.get("id") != tool_id:
+        raise ApiError(503, "tool_manifest_identity_mismatch", "Manifest id 与请求 tool_id 不一致")
+    runtime = manifest.get("runtime") or {}
+    network = manifest.get("network") or {}
+    if (
+        manifest.get("kind") != "tool"
+        or manifest.get("permission_level") != "T0"
+        or network.get("mode") != "none"
+        or manifest.get("secrets") not in ([], None)
+        or runtime.get("type") != "python_worker"
+    ):
+        raise ApiError(
+            403,
+            "tool_ui_execution_policy_denied",
+            "浏览器试运行目前只允许 repo-owned T0、network:none、无 secrets 的 python_worker 工具",
+        )
+    return manifest
+
+
+def _rp_tool_run_json(tool_id: str, tool_input: dict, workspace_id: str,
+                      task_id: str | None, timeout_s: int,
+                      caller_token: str | None = None) -> dict:
+    """Delegate to rp-tool → rp-mcp; never implement a second dispatch path."""
+    import subprocess
+
+    if not TOOL_RUN_DB_PATH or TOOL_RUN_DB_PATH.lower() == "none":
+        raise ApiError(503, "tool_run_store_unconfigured",
+                       "未配置独立 ToolRun 数据库（设置 RP_TOOL_RUN_DB 或 RP_AUX_DB）")
+    run_db = Path(TOOL_RUN_DB_PATH).resolve()
+    if not run_db.is_file():
+        raise ApiError(503, "tool_run_store_missing", f"ToolRun 数据库不存在：{run_db}")
+    main_db = Path(DB_PATH).resolve()
+    try:
+        same_database_file = os.path.samefile(run_db, main_db)
+    except OSError:
+        same_database_file = False
+    if run_db == main_db or same_database_file:
+        raise ApiError(
+            403,
+            "tool_run_store_not_isolated",
+            "ToolRun 写库必须与主目录数据库分离；拒绝向 RP_DB_PATH 写入运行记录",
+        )
+    tool_bin = Path(TOOL_BIN)
+    if not tool_bin.is_absolute():
+        tool_bin = (Path(REPO_ROOT) / tool_bin).resolve()
+    mcp_bin = Path(TOOL_MCP_BIN)
+    if not mcp_bin.is_absolute():
+        mcp_bin = (Path(REPO_ROOT) / mcp_bin).resolve()
+    if not tool_bin.is_file() or not os.access(tool_bin, os.X_OK):
+        raise ApiError(503, "tool_binary_unavailable", f"rp-tool 不可执行：{tool_bin}")
+    if not mcp_bin.is_file() or not os.access(mcp_bin, os.X_OK):
+        raise ApiError(503, "mcp_binary_unavailable", f"rp-mcp 不可执行：{mcp_bin}")
+
+    manifest_dirs = [
+        str((Path(REPO_ROOT) / item.strip()).resolve())
+        for item in TOOL_MANIFEST_DIRS.split(",") if item.strip()
+    ]
+    env = os.environ.copy()
+    env.update({
+        "RP_DB_PATH": DB_PATH,
+        "RP_RUN_DB": str(run_db),
+        "RP_MCP_BIN": str(mcp_bin),
+        "RP_MANIFEST_DIRS": ",".join(manifest_dirs),
+        "RP_MIGRATIONS_DIR": str(Path(REPO_ROOT) / "migrations"),
+    })
+    if caller_token:
+        # Forward only the already-validated bearer key to the rp-tool process
+        # environment; it is never logged or added to request JSON/audit output.
+        env["RP_TOOL_CALLER_TOKEN"] = caller_token
+    args = [
+        str(tool_bin), "run", "--db", str(run_db), "--db-main", DB_PATH,
+        "--tool", tool_id, "--input", json.dumps(tool_input, ensure_ascii=False, separators=(",", ":")),
+        "--workspace", workspace_id, "--manifest-dirs", ",".join(manifest_dirs),
+        "--migrations-dir", str(Path(REPO_ROOT) / "migrations"),
+    ]
+    if task_id:
+        args.extend(["--task", task_id])
+    try:
+        proc = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout_s,
+            cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "tool_run_cli_timeout",
+                       f"rp-tool 执行超时（{timeout_s}s）") from exc
+    except OSError as exc:
+        raise ApiError(502, "tool_run_cli_spawn_failed", f"rp-tool 启动失败：{exc}") from exc
+
+    raw = (proc.stdout or "").strip()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except json.JSONDecodeError as exc:
+        detail = (proc.stderr or raw or "rp-tool returned non-JSON output").strip()[-1200:]
+        raise ApiError(502, "tool_run_bad_output", detail) from exc
+    if proc.returncode != 0 or payload.get("ok") is not True:
+        error = payload.get("error") or {}
+        message = error.get("message") or (proc.stderr or "ToolRun was rejected").strip()[-1200:]
+        category = str(error.get("category") or error.get("code") or "").upper()
+        status = 403 if category in {"POLICY", "AUTHORIZATION"} else 422
+        raise ApiError(status, "tool_run_rejected", message)
+    if not re.fullmatch(r"rn-[A-Za-z0-9._:-]+", str(payload.get("run_id") or "")):
+        raise ApiError(502, "tool_run_bad_result", "rp-tool 未返回有效 ToolRun id")
+    return payload
+
+
+def _tool_run_store() -> Path:
+    """Resolve the isolated ToolRun store, refusing the main catalog database.
+
+    Shared by create/status/cancel so all three faces agree on one store and one
+    isolation rule; a status read that silently fell back to RP_DB_PATH would
+    report runs the create path is forbidden to write.
+    """
+    if not TOOL_RUN_DB_PATH or TOOL_RUN_DB_PATH.lower() == "none":
+        raise ApiError(503, "tool_run_store_unconfigured",
+                       "未配置独立 ToolRun 数据库（设置 RP_TOOL_RUN_DB 或 RP_AUX_DB）")
+    run_db = Path(TOOL_RUN_DB_PATH).resolve()
+    if not run_db.is_file():
+        raise ApiError(503, "tool_run_store_missing", f"ToolRun 数据库不存在：{run_db}")
+    main_db = Path(DB_PATH).resolve()
+    try:
+        same_database_file = os.path.samefile(run_db, main_db)
+    except OSError:
+        same_database_file = False
+    if run_db == main_db or same_database_file:
+        raise ApiError(
+            403,
+            "tool_run_store_not_isolated",
+            "ToolRun 写库必须与主目录数据库分离；拒绝向 RP_DB_PATH 写入运行记录",
+        )
+    return run_db
+
+
+def _tool_run_cli(command: str, run_id: str) -> dict:
+    """Delegate status/cancel to `rp-tool status|cancel` — never re-implement it.
+
+    `rp-tool` forwards to rp-mcp (`rip.get_run_status` / `rip.cancel_run`), the
+    same channel an external MCP client uses, so the API cannot drift from the
+    governed path. A cancel that returned 200 while an unfixed second code path
+    handled the transition is exactly the failure this delegation prevents.
+    """
+    import subprocess
+
+    if not re.fullmatch(r"rn-[A-Za-z0-9._:-]+", run_id):
+        raise ApiError(400, "bad_run_id", "run_id 格式无效")
+    run_db = _tool_run_store()
+    tool_bin = Path(TOOL_BIN)
+    if not tool_bin.is_absolute():
+        tool_bin = (Path(REPO_ROOT) / tool_bin).resolve()
+    mcp_bin = Path(TOOL_MCP_BIN)
+    if not mcp_bin.is_absolute():
+        mcp_bin = (Path(REPO_ROOT) / mcp_bin).resolve()
+    if not tool_bin.is_file() or not os.access(tool_bin, os.X_OK):
+        raise ApiError(503, "tool_binary_unavailable", f"rp-tool 不可执行：{tool_bin}")
+    if not mcp_bin.is_file() or not os.access(mcp_bin, os.X_OK):
+        raise ApiError(503, "mcp_binary_unavailable", f"rp-mcp 不可执行：{mcp_bin}")
+
+    manifest_dirs = [
+        str((Path(REPO_ROOT) / item.strip()).resolve())
+        for item in TOOL_MANIFEST_DIRS.split(",") if item.strip()
+    ]
+    env = os.environ.copy()
+    env.update({
+        "RP_DB_PATH": DB_PATH,
+        "RP_RUN_DB": str(run_db),
+        "RP_MCP_BIN": str(mcp_bin),
+        "RP_MANIFEST_DIRS": ",".join(manifest_dirs),
+        "RP_MIGRATIONS_DIR": str(Path(REPO_ROOT) / "migrations"),
+    })
+    args = [
+        str(tool_bin), command, "--db", str(run_db), "--db-main", DB_PATH,
+        "--run", run_id,
+        "--manifest-dirs", ",".join(manifest_dirs),
+        "--migrations-dir", str(Path(REPO_ROOT) / "migrations"),
+    ]
+    try:
+        proc = subprocess.run(
+            args, capture_output=True, text=True,
+            timeout=TOOL_RUN_STATUS_TIMEOUT_S, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "tool_run_cli_timeout",
+                       f"rp-tool {command} 超时（{TOOL_RUN_STATUS_TIMEOUT_S}s）") from exc
+    except OSError as exc:
+        raise ApiError(502, "tool_run_cli_spawn_failed", f"rp-tool 启动失败：{exc}") from exc
+
+    raw = (proc.stdout or "").strip()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except json.JSONDecodeError as exc:
+        detail = (proc.stderr or raw or "rp-tool returned non-JSON output").strip()[-1200:]
+        raise ApiError(502, "tool_run_bad_output", detail) from exc
+    if proc.returncode != 0 or payload.get("ok") is False:
+        error = payload.get("error") or {}
+        message = error.get("message") or (proc.stderr or "ToolRun command was rejected").strip()[-1200:]
+        # A run id the store has never seen is a client error, not a server fault.
+        not_found = "not found" in message.lower() or "unknown run" in message.lower()
+        raise ApiError(
+            404 if not_found else 422,
+            "tool_run_not_found" if not_found else "tool_run_command_rejected",
+            message,
+        )
+    # The two faces answer with different envelopes: `cancel` returns
+    # {"ok": true, ...} while `status` returns the bare run record, which has no
+    # `ok` key at all. Requiring ok is True here rejected every successful status
+    # read — the exact bug a mocked test cannot catch because the mock chose the
+    # envelope. Success is therefore "child exited 0 and did not say ok=false".
+    return payload
+
+
+def tool_run_status(run_id: str) -> dict:
+    """GET /api/tool-runs/<run_id>：状态与终态引用（Artifact/Evidence）。"""
+    payload = _tool_run_cli("status", run_id)
+    payload["execution_policy"] = {
+        "permission_level": "T0",
+        "network": "none",
+        "secrets": "none",
+        "dispatch": "rp-tool → rp-mcp → Tool Engine",
+    }
+    return payload
+
+
+def tool_run_cancel(run_id: str) -> dict:
+    """POST /api/tool-runs/<run_id>/cancel：协作式取消请求（D-TC-04）。
+
+    Only RUNNING and WAITING_FOR_RUNNER accept a request; the engine answers
+    `accepted: false` for any other state rather than pretending it cancelled.
+    """
+    payload = _tool_run_cli("cancel", run_id)
+    payload["execution_policy"] = {
+        "permission_level": "T0",
+        "network": "none",
+        "secrets": "none",
+        "dispatch": "rp-tool → rp-mcp → Tool Engine",
+    }
+    return payload
+
+
+def tool_run_create(body: dict, requested_by: str | None = None,
+                     caller_token: str | None = None) -> dict:
+    """Create a ToolRun only after catalog, manifest and execution-policy checks."""
+    allowed = {"tool_id", "input", "workspace_id", "task_id"}
+    unexpected = sorted(set(body) - allowed)
+    if unexpected:
+        raise ApiError(400, "bad_tool_run_fields", f"unsupported ToolRun fields: {unexpected}")
+    tool_id = body.get("tool_id")
+    if not isinstance(tool_id, str) or not tool_id.strip():
+        raise ApiError(400, "bad_tool_id", "tool_id is required")
+    tool_id = tool_id.strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._:-]{0,127}", tool_id):
+        raise ApiError(400, "bad_tool_id", "tool_id must be a stable identifier")
+    tool_input = body.get("input")
+    if not isinstance(tool_input, dict):
+        raise ApiError(400, "bad_tool_input", "input must be a JSON object")
+    if len(json.dumps(tool_input, ensure_ascii=False).encode("utf-8")) > 65_536:
+        raise ApiError(413, "tool_input_too_large", "ToolRun input exceeds 64 KiB")
+    workspace_id = body.get("workspace_id", "default")
+    if not isinstance(workspace_id, str):
+        raise ApiError(400, "bad_workspace_id", "workspace_id must be a string")
+    workspace_id = workspace_id.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", workspace_id):
+        raise ApiError(400, "bad_workspace_id", "workspace_id must be a stable identifier")
+    task_id = body.get("task_id")
+    if task_id is not None and (
+        not isinstance(task_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", task_id)
+    ):
+        raise ApiError(400, "bad_task_id", "task_id must be a stable identifier")
+
+    manifest = _tool_manifest_for_ui(tool_id)
+    runtime = manifest.get("runtime")
+    if isinstance(runtime, dict) and runtime.get("dispatch_scope") == "orchestrator_only":
+        raise ApiError(
+            403,
+            "tool_orchestrator_only",
+            "该工具只能由其所属编排器调用，不能从通用 ToolRun 入口运行",
+        )
+    # Read current registry state through the same API read model; no DB writes
+    # occur in rp-server. Tool Engine revalidates manifest/version at dispatch.
+    conn = connect_ro()
+    try:
+        detail = handle_tools(conn, {"tool_id": [tool_id]})
+    finally:
+        conn.close()
+    tool = detail.get("tool") or {}
+    if tool.get("governance") != "ACTIVE" or tool.get("lifecycle") not in {"VALIDATED", "ENABLED"}:
+        raise ApiError(403, "tool_not_approved_for_ui_run",
+                       "工具必须处于 ACTIVE 且 VALIDATED/ENABLED 状态")
+    if tool.get("permission_level") != "T0":
+        raise ApiError(403, "tool_permission_tier_denied", "浏览器试运行仅允许 T0 工具")
+    timeout_s = manifest.get("resources", {}).get("timeout_seconds", 30)
+    if not isinstance(timeout_s, int) or isinstance(timeout_s, bool) or timeout_s < 1:
+        timeout_s = 30
+    timeout_s = min(timeout_s, TOOL_RUN_TIMEOUT_MAX_S) + 15
+    result = _rp_tool_run_json(
+        tool_id, tool_input, workspace_id, task_id, timeout_s, caller_token
+    )
+    result["requested_by"] = requested_by
+    result["execution_policy"] = {
+        "permission_level": "T0",
+        "network": "none",
+        "secrets": "none",
+        "dispatch": "rp-tool → rp-mcp → Tool Engine",
+    }
+    return result
 
 
 def _domain_limit(params: dict, default: int = 50) -> int:
@@ -4218,6 +5192,55 @@ def handle_research_asset_detail(asset_id: str, workspace: str = "default") -> d
         raise
 
 
+def research_plan_create(body: dict) -> dict:
+    """Create a draft verification plan through the rp-verify CLI boundary."""
+    allowed = {"title", "task_ref", "workspace_id", "target_summary", "budget"}
+    unexpected = sorted(set(body) - allowed)
+    if unexpected:
+        raise ApiError(400, "bad_plan_fields", f"unsupported plan fields: {unexpected}")
+
+    raw_title = body.get("title")
+    if not isinstance(raw_title, str):
+        raise ApiError(400, "bad_plan_title", "title must be a string")
+    title = raw_title.strip()
+    raw_task_ref = body.get("task_ref", "")
+    raw_workspace = body.get("workspace_id", "default")
+    raw_target = body.get("target_summary", "")
+    if raw_task_ref is not None and not isinstance(raw_task_ref, str):
+        raise ApiError(400, "bad_task_ref", "task_ref must be a string")
+    if raw_workspace is not None and not isinstance(raw_workspace, str):
+        raise ApiError(400, "bad_workspace_id", "workspace_id must be a string")
+    if raw_target is not None and not isinstance(raw_target, str):
+        raise ApiError(400, "bad_target_summary", "target_summary must be a string")
+    task_ref = (raw_task_ref or "").strip()
+    workspace = (raw_workspace or "default").strip()
+    target = (raw_target or "").strip()
+    budget = body.get("budget")
+
+    if not title or len(title) > 200:
+        raise ApiError(400, "bad_plan_title", "title is required and must be <= 200 characters")
+    if task_ref and (len(task_ref) > 128 or not re.fullmatch(r"[A-Za-z0-9._:-]+", task_ref)):
+        raise ApiError(400, "bad_task_ref", "task_ref must be a stable identifier")
+    if not workspace or len(workspace) > 64 or not re.fullmatch(r"[A-Za-z0-9._:-]+", workspace):
+        raise ApiError(400, "bad_workspace_id", "workspace_id must be a stable identifier")
+    if len(target) > 512:
+        raise ApiError(400, "bad_target_summary", "target_summary must be <= 512 characters")
+    if budget is not None and (not isinstance(budget, dict) or len(json.dumps(budget)) > 8192):
+        raise ApiError(400, "bad_plan_budget", "budget must be a JSON object <= 8 KiB")
+
+    args = ["plan-create", "--title", title, "--workspace", workspace]
+    if task_ref:
+        args.extend(["--task", task_ref])
+    if target:
+        args.extend(["--target", target])
+    if budget is not None:
+        args.extend(["--budget", json.dumps(budget, ensure_ascii=False, sort_keys=True)])
+    payload = _rp_verify_json(args)
+    if payload.get("status") != "draft" or not str(payload.get("plan_id") or "").startswith("vp-"):
+        raise ApiError(502, "plan_create_bad_result", "rp-verify did not return a valid draft plan")
+    return payload
+
+
 def handle_research_plans(_conn, params) -> dict:  # noqa: ARG001
     """/api/research/plans：验证计划列表（rp-verify plan-list 子进程）。"""
     limit_raw = (params.get("limit") or ["50"])[0]
@@ -4269,12 +5292,818 @@ def handle_research_evidence(_conn, params) -> dict:  # noqa: ARG001
             "available": True, "source": "rp-verify"}
 
 
+def _tool_evidence_detail_from_conn(conn: sqlite3.Connection, evidence_id: str) -> dict:
+    """Read a Tool Engine Evidence row from main/aux without mutating either DB."""
+    schemas = attached_schemas(conn)
+    # ToolRun records normally live in AUX_DB; prefer that copy, then fall back
+    # to main for older deployments that stored runtime rows in one database.
+    for schema in ("aux", "main"):
+        if schema not in schemas or not table_exists(conn, schema, "evidence"):
+            continue
+        columns = [
+            "evidence_id", "evidence_type", "storage_ref", "content_hash",
+            "captured_at", "captured_by", "task_ref", "permission_level",
+            "sensitivity", "lifecycle", "governance", "source_system",
+            "source_pk", "created_at", "updated_at", "trace_id", "payload_json",
+        ]
+        available = [
+            column for column in columns
+            if has_column(conn, schema, "evidence", column)
+        ]
+        if "evidence_id" not in available:
+            continue
+        row = conn.execute(
+            f"SELECT {', '.join(available)} FROM {schema}.evidence WHERE evidence_id = ?",
+            (evidence_id,),
+        ).fetchone()
+        if row is None:
+            continue
+        record = dict(row)
+        payload_raw = record.pop("payload_json", None)
+        payload = parse_json_or_none(payload_raw) if payload_raw else None
+        source_pk = record.get("source_pk")
+        run_id = source_pk if isinstance(source_pk, str) and source_pk.startswith("rn-") else None
+        return {
+            "available": True,
+            "source": schema,
+            "evidence": record,
+            "payload": payload,
+            "payload_available": payload is not None,
+            "run_id": run_id,
+        }
+    raise ApiError(404, "evidence_not_found", f"未找到 Tool Evidence：{evidence_id}")
+
+
+EVIDENCE_PAYLOAD_CAP = 4 * 1024 * 1024  # 4MiB：单个 ToolRun artifact 的读取帽
+EVIDENCE_ARTIFACTS_ROOT = (os.environ.get("RP_EVIDENCE_ARTIFACTS_DIR")
+                           or os.path.join(REPO_ROOT, "rip-data", "artifacts"))
+
+# 技能正文根（插件安装目录）：body_ref 是安装时写入的绝对路径，读取时仍
+# 要求落在该根内，防止被篡改的 DB 行把任意文件当技能正文吐出来。
+SKILL_BODY_ROOT = (os.environ.get("RP_SKILL_BODY_ROOT")
+                   or os.path.join(REPO_ROOT, "rip-data", "plugins", "installed"))
+
+
+def _evidence_payload_path(storage_ref: str) -> Path:
+    """Resolve a ToolRun storage_ref to a real file inside the artifacts root.
+
+    ToolRun writers may store either a repository-relative path or the absolute
+    path returned by the configured Artifact directory. Opaque artifact URIs
+    have no local payload to read. Every filesystem path is still treated as
+    untrusted because it comes from a database row.
+    """
+    if not storage_ref or not isinstance(storage_ref, str):
+        raise ApiError(404, "evidence_payload_unavailable", "该 Evidence 没有 storage_ref")
+    if "://" in storage_ref:
+        raise ApiError(
+            404,
+            "evidence_payload_unavailable",
+            "该 Evidence 使用不含本地文件的 Artifact URI",
+        )
+    parts = Path(storage_ref).parts
+    if any(part in ("..", "") for part in parts):
+        raise ApiError(400, "bad_storage_ref", "storage_ref 不允许路径穿越")
+    root_lexical = Path(EVIDENCE_ARTIFACTS_ROOT)
+    if not root_lexical.is_absolute():
+        root_lexical = Path(REPO_ROOT) / root_lexical
+    root_lexical = root_lexical.absolute()
+    root = root_lexical.resolve()
+    candidate = Path(storage_ref)
+    if not candidate.is_absolute():
+        candidate = Path(REPO_ROOT) / candidate
+    candidate = candidate.absolute()
+    try:
+        relative = candidate.relative_to(root_lexical)
+    except ValueError:
+        raise ApiError(400, "bad_storage_ref",
+                       "storage_ref 必须落在 ToolRun artifacts 根内")
+    current = root_lexical
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ApiError(400, "bad_storage_ref", "storage_ref 不允许符号链接")
+    candidate = candidate.resolve()
+    if not candidate.is_relative_to(root):
+        raise ApiError(400, "bad_storage_ref",
+                       "storage_ref 必须落在 ToolRun artifacts 根内")
+    if not candidate.is_file():
+        raise ApiError(404, "evidence_payload_missing",
+                       f"storage_ref 指向的文件不存在：{storage_ref}")
+    return candidate
+
+
+def get_evidence_payload(evidence_id: str) -> dict:
+    """GET /api/research/evidence/<ev-id>/payload：按需回读 Evidence 正文。
+
+    The Evidence row alone carries a hash and a storage_ref; without this face a
+    reviewer can see that an artifact exists but cannot read it, which is the
+    difference between "the run produced evidence" and "the evidence is
+    inspectable". The response is returned only after the bytes hash to the
+    recorded `content_hash` — a mismatched artifact is reported as an integrity
+    failure rather than served.
+    """
+    if not re.fullmatch(r"ev-[A-Za-z0-9._:-]+", evidence_id):
+        raise ApiError(400, "bad_evidence_id",
+                       "payload 回读仅支持 ToolRun Evidence（ev-* 前缀）")
+    conn = connect_ro()
+    try:
+        detail = _tool_evidence_detail_from_conn(conn, evidence_id)
+    finally:
+        conn.close()
+    record = detail.get("evidence") or {}
+    storage_ref = record.get("storage_ref")
+    expected_sha = record.get("content_hash")
+    path = _evidence_payload_path(storage_ref)
+    size = path.stat().st_size
+    if size > EVIDENCE_PAYLOAD_CAP:
+        raise ApiError(413, "evidence_payload_too_large",
+                       f"Evidence 正文超单响应帽 {EVIDENCE_PAYLOAD_CAP} 字节：{size}")
+    data = path.read_bytes()
+    actual_sha = hashlib.sha256(data).hexdigest()
+    if expected_sha and actual_sha != expected_sha:
+        raise ApiError(500, "evidence_payload_integrity_mismatch",
+                       f"Evidence 正文完整性校验失败（记录 {str(expected_sha)[:12]}… "
+                       f"实读 {actual_sha[:12]}…）")
+    return {
+        "available": True,
+        "evidence_id": evidence_id,
+        "run_id": detail.get("run_id"),
+        "storage_ref": storage_ref,
+        "content_hash": actual_sha,
+        "len": len(data),
+        "encoding": "base64",
+        "payload": base64.b64encode(data).decode("ascii"),
+    }
+
+
+def handle_knowledge_graph(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/graph：图谱总量与分布（rp-graph-review stats 子进程）。
+
+    投影进生产库的 2.1 万条 ATT&CK 关系此前没有任何读面——只有 CLI 能看见
+    它们，Web 工作台与 API 调用方看到的是一个空的 knowledge 区。这个路由把
+    聚合口径暴露出来，且刻意只给计数：审核控制台要回答「还剩多少待审、
+    来源是否已放行」，不需要把两万条关系搬进一次响应。
+    """
+    source = (params.get("source") or [""])[0].strip()
+    if source and len(source) > 300:
+        raise ApiError(400, "bad_source", "source 最长 300 字符")
+    argv = ["stats"]
+    if source:
+        argv += ["--source", source]
+    payload = _run_graph_review_cli(argv, GRAPH_READ_TIMEOUT_S, "graph_read")
+    payload["available"] = True
+    payload["source_system"] = "rp-graph-review"
+    return payload
+
+
+def _run_graph_review_cli(argv: list, timeout_s: int, failure_code: str) -> dict:
+    """跑一次 rp-graph-review 并解包它的错误信封。
+
+    读面（stats / skill-tools）共用这段：三处各写一遍子进程装配，迟早在某
+    一处漏掉 `env["RP_PG_DSN"]` 或漏解 `code`，而漏掉的表现是 502 里只剩
+    退出码，查不出原因。
+    """
+    if not BATCH_REVIEW_DSN:
+        raise ApiError(503, "graph_unconfigured",
+                       "缺 RP_PLATFORM_PG_DSN（图谱库连接）；dev_up.sh 会从 "
+                       "rip-data/dev/rip-platform-dsn.env 注入")
+    if not os.path.isfile(GRAPH_REVIEW_BIN):
+        raise ApiError(503, "graph_cli_unavailable",
+                       f"rp-graph-review 未构建：{GRAPH_REVIEW_BIN}")
+    env = dict(os.environ)
+    env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    try:
+        proc = subprocess.run(
+            [GRAPH_REVIEW_BIN, *argv], capture_output=True, text=True,
+            timeout=timeout_s, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, f"{failure_code}_timeout",
+                       f"rp-graph-review 超时：{exc}") from exc
+    except OSError as exc:
+        raise ApiError(502, f"{failure_code}_spawn_failed",
+                       f"rp-graph-review 启动失败：{exc}") from exc
+    if proc.returncode != 0:
+        inner = {}
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                parsed = json.loads(stream) if stream.strip() else {}
+            except json.JSONDecodeError:
+                parsed = {}
+            if isinstance(parsed, dict) and parsed.get("code"):
+                inner = parsed
+                break
+        raise ApiError(502, inner.get("code", f"{failure_code}_failed"),
+                       inner.get("message", f"rp-graph-review 退出码 {proc.returncode}"))
+    try:
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, f"{failure_code}_bad_output",
+                       f"rp-graph-review 返回非 JSON：{exc}") from exc
+    if not isinstance(payload, dict):
+        raise ApiError(502, f"{failure_code}_bad_output",
+                       "rp-graph-review 返回的不是 JSON 对象")
+    payload.pop("ok", None)
+    payload.pop("command", None)
+    return payload
+
+
+def handle_skill_tool_graph(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/skills/graph：技能 → 工具依赖视图（USES_TOOL 边）。
+
+    这条视图此前只存在于 CLI。125 条技能与 146 条映射候选都在库里，但没有任何
+    界面能回答「这条技能要用哪些工具、其中哪些还没人审过」。默认只看
+    CANDIDATE：已批准的边不该占满待办列表。
+    """
+    skill = (params.get("skill") or [""])[0].strip()
+    if skill and not SKILL_GRAPH_SKILL_RE.fullmatch(skill):
+        raise ApiError(400, "bad_skill_id", f"非法 skill：{skill!r}")
+    status = (params.get("status") or ["CANDIDATE"])[0].strip().upper()
+    if status not in GRAPH_RELATION_STATUSES:
+        raise ApiError(400, "bad_status",
+                       f"status 必须是 {sorted(GRAPH_RELATION_STATUSES)} 之一")
+    source = (params.get("source") or [""])[0].strip()
+    if source and not GRAPH_SOURCE_RE.fullmatch(source):
+        raise ApiError(400, "bad_source", f"非法 source：{source!r}")
+    limit_raw = (params.get("limit") or ["200"])[0].strip()
+    if limit_raw and not limit_raw.isdigit():
+        raise ApiError(400, "bad_limit", f"limit 非法：{limit_raw!r}")
+    limit = int(limit_raw) if limit_raw else 200
+    if not 1 <= limit <= 2000:
+        raise ApiError(400, "bad_limit", "limit 必须在 1..2000")
+    argv = ["skill-tools", "--status", status, "--limit", str(limit)]
+    if skill:
+        argv += ["--skill", skill]
+    if source:
+        argv += ["--source", source]
+    payload = _run_graph_review_cli(argv, GRAPH_READ_TIMEOUT_S, "skill_graph")
+    payload["available"] = True
+    payload["source_system"] = "rp-graph-review"
+    return payload
+
+
+def _rp_report_json(extra_args: list, failure_code: str = "report_read") -> dict:
+    """跑 rp-report 子进程并解包它的错误信封（本进程零直连 PG）。
+
+    与 `_kc_cli` / `_run_graph_review_cli` 同一形状：DSN 注入、bin 存在性、
+    超时、OSError、非零退出、非 JSON 六类失败都收敛成 ApiError，避免四个
+    调用点各写一遍而在某一处漏掉 `env["RP_PG_DSN"]`。
+    """
+    import subprocess
+
+    if not BATCH_REVIEW_DSN:
+        raise ApiError(503, "report_unconfigured",
+                       "缺 RP_PLATFORM_PG_DSN（正式库连接）；dev_up.sh 会从 "
+                       "rip-data/dev/rip-platform-dsn.env 注入")
+    if not os.path.isfile(REPORT_BIN):
+        raise ApiError(503, "report_cli_unavailable", f"rp-report 未构建：{REPORT_BIN}")
+    env = dict(os.environ)
+    env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    try:
+        proc = subprocess.run(
+            [REPORT_BIN, *extra_args], capture_output=True, text=True,
+            timeout=REPORT_READ_TIMEOUT_S, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, f"{failure_code}_timeout", f"rp-report 超时：{exc}") from exc
+    except OSError as exc:
+        raise ApiError(502, f"{failure_code}_spawn_failed", f"rp-report 启动失败：{exc}") from exc
+    if proc.returncode != 0:
+        message = proc.stderr.strip() or proc.stdout.strip() or (
+            f"rp-report 退出码 {proc.returncode}"
+        )
+        inner_code = ""
+        for line in (proc.stdout + "\n" + proc.stderr).splitlines():
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, dict):
+                continue
+            if parsed.get("ok") is False and parsed.get("code"):
+                inner_code = str(parsed.get("code") or "")
+                message = str(parsed.get("message") or message)
+            elif parsed.get("error"):
+                error = parsed["error"]
+                if isinstance(error, dict):
+                    inner_code = str(error.get("code") or "")
+                    message = str(error.get("message") or error)
+                else:
+                    message = str(error)
+            break
+        if inner_code == "report_not_found":
+            raise ApiError(404, "report_not_found", message)
+        raise ApiError(422, inner_code or f"{failure_code}_failed", message)
+    try:
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, f"{failure_code}_bad_output",
+                       f"rp-report 返回非 JSON：{exc}") from exc
+    if not isinstance(payload, dict):
+        raise ApiError(502, f"{failure_code}_bad_output", "rp-report 返回的不是 JSON 对象")
+    payload.pop("ok", None)
+    payload.pop("command", None)
+    return payload
+
+
+def handle_research_reports(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/research/reports：报告台账（摘要，不携带 report_ir）。
+
+    研究链路的终点是报告：task → 计划 → 执行 → 证据 → 报告。此前 `reports`
+    表有 12 行、`research_tasks` 有 7 行，但 API 完全没有读面——用户能看见
+    任务和计划，看不见任何一份报告，链路在最后一跳断掉。
+
+    列表刻意不带 `report_ir`：12 份报告的全量 IR 会让响应体变成兆级，而列表
+    只需要回答「有哪些报告、多大、什么时候落的」。
+    """
+    limit_raw = (params.get("limit") or [""])[0].strip()
+    if limit_raw:
+        if not limit_raw.isdigit():
+            raise ApiError(400, "bad_limit", f"limit 非法：{limit_raw!r}")
+        limit = int(limit_raw)
+        if not 1 <= limit <= REPORT_LIST_LIMIT_MAX:
+            raise ApiError(400, "bad_limit",
+                           f"limit 必须在 1..={REPORT_LIST_LIMIT_MAX}，收到 {limit}")
+    else:
+        limit = 50
+    task_id = (params.get("task_id") or [""])[0].strip()
+    workspace = (params.get("workspace_id") or [""])[0].strip()
+    argv = ["list", "--limit", str(limit)]
+    if task_id:
+        if not TASK_ID_RE.fullmatch(task_id):
+            raise ApiError(400, "bad_task_id", "task_id 格式无效")
+        argv += ["--task", task_id]
+    if workspace:
+        if not FEEDBACK_WORKSPACE_RE.fullmatch(workspace):
+            raise ApiError(400, "bad_workspace_id", "workspace_id 格式无效")
+        argv += ["--workspace", workspace]
+    payload = _rp_report_json(argv, "report_list")
+    payload["available"] = True
+    payload["source_system"] = "rp-report"
+    return payload
+
+
+def handle_research_report_detail(report_id: str) -> dict:
+    """GET /api/research/reports/<rep-id>：单份报告（含 report_ir 与导出台账）。
+
+    正文只在这里返回。`report_ir` 里的 `rtis://` 引用按 report_repo 的分层
+    纪律零解析透传——平台不替调用方解析外部引用，也不把它当可信正文。
+    """
+    if not REPORT_ID_RE.fullmatch(report_id):
+        raise ApiError(400, "bad_report_id", "report_id 必须以 rep- 开头且只含合法字符")
+    payload = _rp_report_json(["show", "--report", report_id], "report_read")
+    payload["available"] = True
+    payload["source_system"] = "rp-report"
+    return payload
+
+
+def handle_research_report_tasks(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/research/report-tasks：研究任务台账（report_count / latest_report_id）。"""
+    limit_raw = (params.get("limit") or [""])[0].strip()
+    if limit_raw:
+        if not limit_raw.isdigit():
+            raise ApiError(400, "bad_limit", f"limit 非法：{limit_raw!r}")
+        limit = int(limit_raw)
+        if not 1 <= limit <= REPORT_LIST_LIMIT_MAX:
+            raise ApiError(400, "bad_limit",
+                           f"limit 必须在 1..={REPORT_LIST_LIMIT_MAX}，收到 {limit}")
+    else:
+        limit = 50
+    payload = _rp_report_json(["tasks", "--limit", str(limit)], "report_task_list")
+    payload["available"] = True
+    payload["source_system"] = "rp-report"
+    return payload
+
+
+def handle_graph_export(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/graph/export：已批准图谱切片 → 经校验的 STIX 2.1 Bundle。
+
+    导出只取 `review_status='APPROVED'` 的关系。投影写进去的一切都是
+    CANDIDATE，所以没有人工批准就没有可导出的东西——这条路径因此也是
+    「审核是否真的生效」的端到端证据。返回的是 Bundle 本体而不是落盘
+    路径：API 调用方不该被要求读服务器文件系统。
+    """
+    source = (params.get("source") or [""])[0].strip()
+    if source and not GRAPH_SOURCE_RE.fullmatch(source):
+        raise ApiError(400, "bad_source",
+                       "source 只允许字母数字与 . _ : -，最长 300 字符")
+    raw_limit = (params.get("limit") or [""])[0].strip()
+    if raw_limit:
+        if not raw_limit.isdigit():
+            raise ApiError(400, "bad_limit", "limit 必须是正整数")
+        limit = int(raw_limit)
+        if limit < 1 or limit > GRAPH_EXPORT_MAX_LIMIT:
+            raise ApiError(400, "bad_limit",
+                           f"limit 必须在 1..{GRAPH_EXPORT_MAX_LIMIT} 之间")
+    else:
+        limit = GRAPH_EXPORT_DEFAULT_LIMIT
+    if not BATCH_REVIEW_DSN:
+        raise ApiError(503, "graph_unconfigured",
+                       "缺 RP_PLATFORM_PG_DSN（图谱库连接）；dev_up.sh 会从 "
+                       "rip-data/dev/rip-platform-dsn.env 注入")
+    if not os.path.isfile(GRAPH_BIN):
+        raise ApiError(503, "graph_cli_unavailable",
+                       f"rp-graph 未构建：{GRAPH_BIN}")
+    env = dict(os.environ)
+    env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    argv = [GRAPH_BIN, "export", "--db", DB_PATH, "--limit", str(limit)]
+    if source:
+        argv += ["--source", source]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True,
+            timeout=GRAPH_EXPORT_TIMEOUT_S, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "graph_export_timeout",
+                       f"rp-graph export 超时：{exc}") from exc
+    except OSError as exc:
+        raise ApiError(502, "graph_export_spawn_failed",
+                       f"rp-graph 启动失败：{exc}") from exc
+    if proc.returncode != 0:
+        inner = {}
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                parsed = json.loads(stream) if stream.strip() else {}
+            except json.JSONDecodeError:
+                parsed = {}
+            if isinstance(parsed, dict) and parsed.get("code"):
+                inner = parsed
+                break
+        raise ApiError(502, inner.get("code", "graph_export_failed"),
+                       inner.get("message", f"rp-graph 退出码 {proc.returncode}"))
+    try:
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, "graph_export_bad_output",
+                       f"rp-graph 返回非 JSON：{exc}") from exc
+    payload.pop("ok", None)
+    payload.pop("command", None)
+    payload["available"] = True
+    payload["limit"] = limit
+    return payload
+
+
+GRAPH_WRITE_TIMEOUT_S = int(os.environ.get("RP_GRAPH_WRITE_TIMEOUT_S") or "60")
+GRAPH_REVIEWER_RE = re.compile(r"[A-Za-z0-9._@:-]{1,64}\Z")
+GRAPH_SOURCE_VERBS = {"approve": "APPROVED", "reject": "REJECTED",
+                      "quarantine": "QUARANTINED"}
+GRAPH_TRUST_CLASSES = {"UNASSESSED", "OFFICIAL_PRIMARY", "MAINTAINER_PRIMARY",
+                       "CURATED_SECONDARY", "COMMUNITY", "UNKNOWN"}
+GRAPH_LICENSE_STATUSES = {"UNKNOWN", "DECLARED", "VERIFIED", "RESTRICTED", "UNLICENSED"}
+GRAPH_RELATION_TYPES = {
+    "SAME_CONTENT", "NEAR_DUPLICATE", "RELATED_TO", "SUPPORTS", "CONTRADICTS",
+    "SUPERSEDES", "FIXES", "DETECTS", "DERIVED_FROM", "REFERENCES", "EXPLOITS",
+    "AFFECTS", "FIXED_BY", "ANALYZES", "MITIGATED_BY", "USES_TOOL", "USES",
+    "SUBTECHNIQUE_OF", "VALIDATES",
+}
+
+
+FEEDBACK_WORKSPACE_RE = re.compile(r"[A-Za-z0-9._:-]{1,200}\Z")
+FEEDBACK_STATUSES = {"PENDING_REVIEW", "PROMOTED", "REJECTED", "MERGED"}
+
+
+def _kc_cli(extra_args: list, timeout_s: int = BATCH_REVIEW_TIMEOUT_S) -> dict:
+    """Run rp-kc; the server never writes the platform database itself."""
+    if not BATCH_REVIEW_DSN:
+        raise ApiError(503, "feedback_unconfigured",
+                       "缺 RP_PLATFORM_PG_DSN（正式知识库连接）")
+    if not os.path.isfile(KC_BIN):
+        raise ApiError(503, "feedback_cli_unavailable", f"rp-kc 未构建：{KC_BIN}")
+    env = dict(os.environ)
+    env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    try:
+        proc = subprocess.run(
+            [KC_BIN, *extra_args], capture_output=True, text=True,
+            timeout=timeout_s, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "feedback_timeout", f"rp-kc 超时：{exc}") from exc
+    except OSError as exc:
+        raise ApiError(502, "feedback_spawn_failed", f"rp-kc 启动失败：{exc}") from exc
+    if proc.returncode != 0:
+        # rp-kc 把错误信封写 stdout：{"error":{"code":"invalid","message":"..."}}。
+        # 直接 str() 那个 dict 会把 {'code': ...} 的字面量泄进 API 错误体，
+        # 所以这里拆开取 message，并保留内层 code 以区分「找不到」。
+        message = proc.stderr.strip() or proc.stdout.strip() or (
+            f"rp-kc 退出码 {proc.returncode}"
+        )
+        inner_code = ""
+        for line in (proc.stdout + "\n" + proc.stderr).splitlines():
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, dict) or not parsed.get("error"):
+                continue
+            error = parsed["error"]
+            if isinstance(error, dict):
+                inner_code = str(error.get("code") or "")
+                message = str(error.get("message") or error)
+            else:
+                message = str(error)
+            break
+        if "not found" in message or inner_code in ("not_found", "unknown_candidate"):
+            raise ApiError(404, "feedback_candidate_not_found", message)
+        raise ApiError(422, inner_code or "feedback_failed", message)
+    try:
+        return json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, "feedback_bad_output", f"rp-kc 返回非 JSON：{exc}") from exc
+
+
+def _feedback_workspace(params: dict) -> str:
+    raw = (params.get("workspace_id") or [""])[0].strip() or "default"
+    if not FEEDBACK_WORKSPACE_RE.match(raw):
+        raise ApiError(400, "bad_workspace_id", "workspace_id 仅允许 [A-Za-z0-9._:-]{1,200}")
+    return raw
+
+
+def handle_feedback_candidates(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/feedback-candidates：知识反馈候选队列（P6 知识闭环读面）。
+
+    这里是研究报告真正变成知识的入口：`rp-ingest report` 把每条 finding 落成
+    一条 PENDING_REVIEW 候选，但在此之前只有 `rp-kc feedback-list` 能看见它们，
+    API 与 Web 都没有面。没有这个读面，「知识全链路」在浏览器里就是断的。
+    """
+    workspace = _feedback_workspace(params)
+    status = (params.get("status") or [""])[0].strip().upper()
+    if status:
+        if status not in FEEDBACK_STATUSES:
+            raise ApiError(400, "bad_status",
+                           "status 仅支持 " + "/".join(sorted(FEEDBACK_STATUSES)))
+    limit = parse_limit(params)
+    argv = ["feedback-list", "--workspace", workspace, "--limit", str(limit)]
+    if status:
+        argv += ["--status", status]
+    payload = _kc_cli(argv)
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    return payload
+
+
+def handle_feedback_candidate_detail(_conn, params, candidate_id: str) -> dict:  # noqa: ARG001
+    """GET /api/feedback-candidates/<kfc-id>：单条候选全文（含快照与证据引用）。"""
+    if not re.fullmatch(r"kfc-[A-Za-z0-9._:-]{1,64}", candidate_id):
+        raise ApiError(400, "bad_feedback_candidate_id", f"candidate_id 非法：{candidate_id!r}")
+    workspace = _feedback_workspace(params)
+    payload = _kc_cli(["feedback-show", "--candidate-id", candidate_id,
+                       "--workspace", workspace])
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    return payload
+
+
+def _feedback_decision(body: dict) -> tuple[str, str, str]:
+    """Reviewer/reason are mandatory; the review log is the audit trail."""
+    if not isinstance(body, dict):
+        raise ApiError(400, "bad_body", "JSON object body required")
+    reviewer = str(body.get("reviewer") or "").strip()
+    if not reviewer:
+        raise ApiError(400, "reviewer_required",
+                       "知识候选审核必须署名 reviewer（审核台账按人可追）")
+    if not GRAPH_REVIEWER_RE.match(reviewer):
+        raise ApiError(400, "bad_reviewer", "reviewer 仅允许 [A-Za-z0-9._@:-]{1,64}")
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        raise ApiError(400, "reason_required", "每次知识候选决策必须给 reason（审核纪律）")
+    if len(reason) > 512:
+        raise ApiError(400, "bad_reason", "reason 最长 512 字符")
+    workspace_raw = str(body.get("workspace_id") or "").strip() or "default"
+    if not FEEDBACK_WORKSPACE_RE.match(workspace_raw):
+        raise ApiError(400, "bad_workspace_id", "workspace_id 仅允许 [A-Za-z0-9._:-]{1,200}")
+    return reviewer, reason, workspace_raw
+
+
+def feedback_decide(candidate_id: str, verb: str, body: dict) -> dict:
+    """POST /api/feedback-candidates/<kfc-id>/{promote,reject}.
+
+    `promote` mints a knowledge card in CANDIDATE state — it does not publish.
+    The maintenance layer refuses a promotion whose evidence is missing or whose
+    candidate is already decided, and that refusal is surfaced as 422 rather
+    than hidden.
+    """
+    if verb not in ("promote", "reject"):
+        raise ApiError(404, "unknown_feedback_route", "Unknown feedback candidate verb")
+    if not re.fullmatch(r"kfc-[A-Za-z0-9._:-]{1,64}", candidate_id):
+        raise ApiError(400, "bad_feedback_candidate_id", f"candidate_id 非法：{candidate_id!r}")
+    reviewer, reason, workspace = _feedback_decision(body)
+    argv = [f"feedback-{verb}", "--candidate-id", candidate_id,
+            "--workspace", workspace, "--reviewer", reviewer, "--reason", reason]
+    payload = _kc_cli(argv)
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    payload["workspace_id"] = workspace
+    return payload
+
+
+CARD_STATUSES = {"DISCOVERED", "PARSED", "CANDIDATE", "APPROVED", "QUARANTINED",
+                  "REJECTED", "DEPRECATED"}
+CARD_DECISIONS = {"approve": "APPROVED", "reject": "REJECTED",
+                  "quarantine": "QUARANTINED", "deprecate": "DEPRECATED",
+                  "candidate": "CANDIDATE"}
+
+
+def handle_knowledge_cards(_conn, params) -> dict:  # noqa: ARG001
+    """GET /api/knowledge-cards：知识卡审核队列。
+
+    `knowledge_cards` 同时装着导入抽取的（DISCOVERED）与候选审核产生的
+    （CANDIDATE）卡片；没有这个读面，报告闭环铸出的卡就只能靠 `rp-kc list` 看。
+    """
+    workspace = _feedback_workspace(params)
+    status = (params.get("status") or [""])[0].strip().upper()
+    if status and status not in CARD_STATUSES:
+        raise ApiError(400, "bad_status",
+                       "status 仅支持 " + "/".join(sorted(CARD_STATUSES)))
+    argv = ["list", "--workspace", workspace]
+    if status:
+        argv += ["--status", status]
+    payload = _kc_cli(argv)
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    payload["workspace_id"] = workspace
+    items = payload.get("items")
+    payload["count"] = len(items) if isinstance(items, list) else 0
+    return payload
+
+
+def handle_knowledge_card_detail(_conn, params, knowledge_id: str) -> dict:  # noqa: ARG001
+    """GET /api/knowledge-cards/<kc-id>：单卡全文（内容、质量、审核态、证据等级）。"""
+    if not re.fullmatch(r"kc-[A-Za-z0-9._:-]{1,64}", knowledge_id):
+        raise ApiError(400, "bad_knowledge_id", f"knowledge_id 非法：{knowledge_id!r}")
+    workspace = _feedback_workspace(params)
+    payload = _kc_cli(["show", "--card", knowledge_id, "--workspace", workspace])
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    return payload
+
+
+def card_decide(knowledge_id: str, verb: str, body: dict) -> dict:
+    """POST /api/knowledge-cards/<kc-id>/{approve,reject,quarantine,deprecate}.
+
+    `card_repo::decide` 会拦下不该发生的批准：硬风险标记未清、质量分低于地板、
+    状态跃迁非法。这些拒绝原样回 422 —— 审核人需要知道是哪一条挡住了，
+    而不是拿到一个笼统的失败。
+    """
+    if verb not in CARD_DECISIONS:
+        raise ApiError(404, "unknown_card_route", "Unknown knowledge card verb")
+    if not re.fullmatch(r"kc-[A-Za-z0-9._:-]{1,64}", knowledge_id):
+        raise ApiError(400, "bad_knowledge_id", f"knowledge_id 非法：{knowledge_id!r}")
+    reviewer, reason, workspace = _feedback_decision(body)
+    payload = _kc_cli(["review", "--card", knowledge_id,
+                       "--decision", verb, "--workspace", workspace,
+                       "--reviewer", reviewer, "--reason", reason])
+    payload["available"] = True
+    payload["source_system"] = "rp-kc"
+    payload["workspace_id"] = workspace
+    return payload
+
+
+def _graph_cli(extra_args: list, timeout_s: int) -> dict:
+    """Run a rp-graph-review verb; the server never opens the graph database."""
+    if not BATCH_REVIEW_DSN:
+        raise ApiError(503, "graph_unconfigured",
+                       "缺 RP_PLATFORM_PG_DSN（图谱库连接）；dev_up.sh 会从 "
+                       "rip-data/dev/rip-platform-dsn.env 注入")
+    if not os.path.isfile(GRAPH_REVIEW_BIN):
+        raise ApiError(503, "graph_cli_unavailable",
+                       f"rp-graph-review 未构建：{GRAPH_REVIEW_BIN}")
+    env = dict(os.environ)
+    env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    try:
+        proc = subprocess.run(
+            [GRAPH_REVIEW_BIN, *extra_args], capture_output=True, text=True,
+            timeout=timeout_s, cwd=REPO_ROOT, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "graph_write_timeout", f"rp-graph-review 超时：{exc}") from exc
+    except OSError as exc:
+        raise ApiError(502, "graph_write_spawn_failed",
+                       f"rp-graph-review 启动失败：{exc}") from exc
+    if proc.returncode != 0:
+        inner = {}
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                parsed = json.loads(stream) if stream.strip() else {}
+            except json.JSONDecodeError:
+                parsed = {}
+            if isinstance(parsed, dict) and parsed.get("code"):
+                inner = parsed
+                break
+        raise ApiError(422, inner.get("code", "graph_write_failed"),
+                       inner.get("message", f"rp-graph-review 退出码 {proc.returncode}"))
+    try:
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise ApiError(502, "graph_write_bad_output",
+                       f"rp-graph-review 返回非 JSON：{exc}") from exc
+    payload.pop("ok", None)
+    payload.pop("command", None)
+    return payload
+
+
+def _graph_review_identity(body: dict) -> tuple[str, str]:
+    """A review decision without a named reviewer and a reason is not a decision.
+
+    Both are required here rather than defaulted, because the audit trail is
+    the PostgreSQL review log — a row attributed to nobody is worse than no row.
+    """
+    if not isinstance(body, dict):
+        raise ApiError(400, "bad_body", "JSON object body required")
+    reviewer = str(body.get("reviewer") or "").strip()
+    if not reviewer:
+        raise ApiError(400, "reviewer_required",
+                       "图谱审核必须署名 reviewer（审核台账按人可追）")
+    if not GRAPH_REVIEWER_RE.match(reviewer):
+        raise ApiError(400, "bad_reviewer", "reviewer 仅允许 [A-Za-z0-9._@:-]{1,64}")
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        raise ApiError(400, "reason_required", "每次图谱决策必须给 reason（审核纪律）")
+    if len(reason) > 512:
+        raise ApiError(400, "bad_reason", "reason 最长 512 字符")
+    return reviewer, reason
+
+
+def graph_decide_relation(relation_id: str, verb: str, body: dict) -> dict:
+    """POST /api/graph/relations/<id>/{approve,reject}.
+
+    Approval is not a rubber stamp: `decide_relation` refuses an approved
+    relation that has no confidence value and no current, hashed, URI-backed
+    Evidence source whose own assessment is APPROVED. That refusal is surfaced
+    verbatim with status 422 — the caller learns *why* the graph will not
+    advance, which is the whole point of the two-stage contract.
+    """
+    if verb not in ("approve", "reject"):
+        raise ApiError(404, "unknown_graph_route", "Unknown graph relation verb")
+    if not re.fullmatch(r"krel-[A-Za-z0-9._:-]{1,64}", relation_id):
+        raise ApiError(400, "bad_relation_id", f"relation_id 非法：{relation_id!r}")
+    reviewer, reason = _graph_review_identity(body)
+    payload = _graph_cli(
+        [f"{verb}-relation", "--relation", relation_id,
+         "--reviewer", reviewer, "--reason", reason],
+        GRAPH_WRITE_TIMEOUT_S,
+    )
+    payload["available"] = True
+    payload["source_system"] = "rp-graph-review"
+    return payload
+
+
+def graph_decide_source(source_ref_id: str, verb: str, body: dict) -> dict:
+    """POST /api/graph/sources/<id>/{approve,reject,quarantine}.
+
+    Approving a source requires a trust class and a license expression: an
+    APPROVED provenance assessment with `UNASSESSED` trust is exactly the state
+    the graph is supposed to refuse, so the review has to state what it knows.
+    """
+    if verb not in GRAPH_SOURCE_VERBS:
+        raise ApiError(404, "unknown_graph_route", "Unknown graph source verb")
+    if not re.fullmatch(r"kesrc-[A-Za-z0-9._:-]{1,64}", source_ref_id):
+        raise ApiError(400, "bad_source_ref_id", f"source_ref_id 非法：{source_ref_id!r}")
+    reviewer, reason = _graph_review_identity(body)
+    argv = [f"{verb}-source", "--source-ref", source_ref_id, "--status", GRAPH_SOURCE_VERBS[verb]]
+    trust = str(body.get("trust_class") or "").strip().upper()
+    if trust:
+        if trust not in GRAPH_TRUST_CLASSES:
+            raise ApiError(400, "bad_trust_class",
+                           "trust_class 仅支持 " + "/".join(sorted(GRAPH_TRUST_CLASSES)))
+        argv += ["--trust-class", trust]
+    elif verb == "approve":
+        raise ApiError(400, "trust_class_required",
+                       "approve-source 必须声明 trust_class（UNASSESSED 不得批准）")
+    license_expression = str(body.get("license") or "").strip()
+    if license_expression:
+        argv += ["--license", license_expression]
+    # 许可证状态对每个动词都必填：CLI 的 review_entity_source 会用传入值覆盖
+    # 评估行，API 若为了凑参数默认一个 UNKNOWN，就等于把已核过的许可证状态
+    # 改写成「未知」——那是伪造，不是批准。
+    license_status = str(body.get("license_status") or "").strip().upper()
+    if not license_status:
+        raise ApiError(400, "license_status_required",
+                       "图谱来源决策必须声明 license_status（许可证状态不得由 API 代填）")
+    if license_status not in GRAPH_LICENSE_STATUSES:
+        raise ApiError(400, "bad_license_status",
+                       "license_status 仅支持 " + "/".join(sorted(GRAPH_LICENSE_STATUSES)))
+    argv += ["--license-status", license_status]
+    argv += ["--reviewer", reviewer, "--reason", reason]
+    payload = _graph_cli(argv, GRAPH_WRITE_TIMEOUT_S)
+    payload["available"] = True
+    payload["source_system"] = "rp-graph-review"
+    return payload
+
+
 def handle_research_evidence_detail(evidence_id: str) -> dict:
-    """/api/research/evidence/<id>：单条证据详情（P5-9b，rp-verify
-    evidence-get 子进程；payload_json append-only 快照原样透出）。"""
-    if not evidence_id or "/" in evidence_id or not evidence_id.startswith("re-"):
+    """Unified Evidence detail route: re-* uses rp-verify; ev-* uses main/aux."""
+    if not evidence_id or "/" in evidence_id:
         raise ApiError(400, "bad_evidence_id", f"非法 evidence_id：{evidence_id!r}")
-    return _rp_verify_json(["evidence-get", "--id", evidence_id])
+    if re.fullmatch(r"re-[A-Za-z0-9._:-]+", evidence_id):
+        return _rp_verify_json(["evidence-get", "--id", evidence_id])
+    if re.fullmatch(r"ev-[A-Za-z0-9._:-]+", evidence_id):
+        conn = connect_ro()
+        try:
+            return _tool_evidence_detail_from_conn(conn, evidence_id)
+        finally:
+            conn.close()
+    raise ApiError(400, "bad_evidence_id", f"非法 evidence_id：{evidence_id!r}")
 
 
 def handle_research_coverage(_conn, params) -> dict:  # noqa: ARG001
@@ -4289,6 +6118,84 @@ def handle_research_coverage(_conn, params) -> dict:  # noqa: ARG001
             "available": True, "source": "rp-verify"}
 
 
+def handle_retrieval_evaluation(_conn, _params) -> dict:  # noqa: ARG001
+    """Read-only automated characterization over a labeled retrieval snapshot."""
+    source = Path(QREL_EVAL_FILE).resolve()
+    allowed_dir = Path(QREL_EVAL_DIR).resolve()
+    if not source.is_relative_to(allowed_dir) or not re.fullmatch(
+        r"retrieval-qrel-labeled[^/]*\.jsonl", source.name
+    ):
+        raise ApiError(
+            403,
+            "retrieval_evaluation_source_forbidden",
+            "Evaluation input must be a labeled retrieval snapshot under docs/knowledge-governance",
+        )
+    if not source.is_file():
+        raise ApiError(503, "retrieval_evaluation_source_missing", "Configured evaluation snapshot is missing")
+    if source.stat().st_size > QREL_EVAL_MAX_BYTES:
+        raise ApiError(413, "retrieval_evaluation_source_too_large", "Evaluation snapshot exceeds 2 MB")
+
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                QREL_EVALUATOR,
+                "--labeled",
+                str(source),
+                "--label-mode",
+                "ai-assisted-characterization",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=QREL_EVALUATOR_TIMEOUT_S,
+            cwd=REPO_ROOT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "retrieval_evaluation_timeout", "Retrieval evaluation timed out") from exc
+    except OSError as exc:
+        raise ApiError(502, "retrieval_evaluator_unavailable", str(exc)) from exc
+    try:
+        result = json.loads(proc.stdout.strip())
+    except json.JSONDecodeError as exc:
+        raise ApiError(
+            502,
+            "retrieval_evaluator_bad_output",
+            "Retrieval evaluator returned invalid JSON",
+        ) from exc
+    if not isinstance(result, dict):
+        raise ApiError(502, "retrieval_evaluator_bad_output", "Retrieval evaluator response must be an object")
+    if proc.returncode != 0:
+        raise ApiError(
+            422,
+            "retrieval_evaluation_rejected",
+            str(result.get("error") or "Evaluation snapshot failed validation"),
+        )
+
+    return {
+        "available": True,
+        "evaluation_mode": result["label_mode"],
+        "human_ground_truth_claim": False,
+        "source_file": source.name,
+        "source_snapshot_sha256": result["labeled_sha256"],
+        "labeled_row_count": result["labeled_row_count"],
+        "queries_labeled": result["queries_labeled"],
+        "metrics": {
+            key: result[key]
+            for key in (
+                "no_result_rate",
+                "recall@5",
+                "recall@10",
+                "precision@5",
+                "precision@10",
+                "mrr",
+                "ndcg@10",
+                "candidate_leakage_rate",
+                "source_coverage_avg",
+            )
+        },
+    }
+
+
 RESEARCH_PLAN_CONTROL_ACTIONS = ("pause", "resume", "cancel")
 
 
@@ -4301,6 +6208,120 @@ def research_plan_control(action: str, plan_id: str) -> dict:
     if not plan_id or "/" in plan_id or not plan_id.startswith("vp-"):
         raise ApiError(400, "bad_plan_id", f"非法 plan_id：{plan_id!r}")
     return _rp_verify_json([f"plan-{action}", "--plan", plan_id])
+
+
+RESEARCH_PLAN_TEMPLATE_ROOT = (os.environ.get("RP_PLAN_TEMPLATE_DIR")
+                              or os.path.join(REPO_ROOT, "rip-data", "plan-templates"))
+PLAN_EXECUTE_LOG_DIR = os.environ.get("RP_PLAN_EXECUTE_LOG_DIR",
+                                      "/tmp/rp-verify-execute-logs")
+PLAN_TEMPLATE_MAX_BYTES = 64 * 1024
+PLAN_NETWORK_MODES = ("none", "egress")
+# 只测前缀不测余下字符会让 "vp-" 这种空壳 id 走到子进程，然后用 502 报「计划
+# 不存在」——把一个明显的调用方拼写错误，包装成后端故障。这里按 rp-verify 的
+# 生成形状（vp-<stamp>-<seq>-<hex>）收口，但不锁死分隔符细节。
+_PLAN_ID_RE = re.compile(r"vp-[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
+def research_plan_execute(plan_id: str, body: dict) -> dict:
+    """POST /api/research/plans/<id>/execute：派发 execute-plan（P6 补位）。
+
+    此前 execute-plan 只有 CLI 面：Web 能建计划、能暂停/取消，却没有任何入口
+    让计划真的跑起来，用户必须切到终端手敲 rp-verify。这条路由补上那一跳，
+    但刻意不改变执行语义——它只是把同一条 CLI 调用搬到一个受鉴权的入口，
+    并把子进程放到后台（一个计划可能逐项跑几分钟，同步等待会让 API worker
+    挂死，也会让浏览器的 fetch 超时）。
+
+    模板由调用方给正文，服务端落盘到 PLAN_TEMPLATE_ROOT 下：nuclei 模板是
+    「检测逻辑」，平台不生成它，也不替调用方选路径——接受一个服务端路径参数
+    等于把「读服务器上任意文件」包装成模板，落盘写入反而把攻击面收窄了。
+    """
+    if not _PLAN_ID_RE.fullmatch(plan_id):
+        raise ApiError(400, "bad_plan_id", f"非法 plan_id：{plan_id!r}")
+    allowed = {"template", "network"}
+    unexpected = sorted(set(body) - allowed)
+    if unexpected:
+        raise ApiError(400, "bad_execute_fields",
+                       f"unsupported execute fields: {unexpected}")
+    template = body.get("template")
+    if not isinstance(template, str) or not template.strip():
+        raise ApiError(400, "bad_template",
+                       "template 必须是 nuclei 模板正文（非空字符串）")
+    raw = template.encode("utf-8")
+    if len(raw) > PLAN_TEMPLATE_MAX_BYTES:
+        raise ApiError(400, "template_too_large",
+                       f"template 超过 {PLAN_TEMPLATE_MAX_BYTES} 字节")
+    # 只做形状检查，不做完整 YAML 解析：模板的正确性由 nuclei 在容器里判定，
+    # 而平台在容器外解析它只会把「模板不合规」误报成「请求不合法」。
+    for required in ("id:", "info:", "author:", "description:"):
+        if required not in template:
+            raise ApiError(400, "bad_template_shape",
+                           f"template 缺少 {required}（nuclei 3.x 目录装载要求 "
+                           "info 含 author 与 description）")
+    network = body.get("network", "none")
+    if network not in PLAN_NETWORK_MODES:
+        raise ApiError(400, "bad_network",
+                       f"network 必须是 {list(PLAN_NETWORK_MODES)} 之一")
+    # 先同步读一次计划：否则「已完成的计划」和「根本不存在的计划」都会被
+    # 202 受理，然后由子进程在后台报 plan_not_ready / not_found。派发端
+    # 知道失败却先回 200，是把错误推给日志。
+    try:
+        plan = _rp_verify_json(["plan-get", "--plan", plan_id])
+    except ApiError as exc:
+        if exc.status == 502 and "not_found" in str(exc.code):
+            raise ApiError(404, "plan_not_found", f"验证计划不存在：{plan_id}") from exc
+        raise
+    current = str(plan.get("status") or "")
+    if current != "ready":
+        raise ApiError(409, "plan_not_ready",
+                       f"计划当前状态 {current}；execute 只接受 ready"
+                       + ("（已完成的计划不重跑：重跑幂等面在 ready/paused 上）"
+                          if current in ("completed", "cancelled") else ""))
+
+    verify_bin = VERIFY_BIN if os.path.isabs(VERIFY_BIN) else os.path.join(REPO_ROOT, VERIFY_BIN)
+    if not os.path.isfile(verify_bin) or not os.access(verify_bin, os.X_OK):
+        raise ApiError(503, "verify_binary_unavailable",
+                       f"rp-verify 不可执行：{verify_bin}")
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stem = f"{plan_id}-{stamp}"
+    os.makedirs(RESEARCH_PLAN_TEMPLATE_ROOT, mode=0o700, exist_ok=True)
+    os.makedirs(PLAN_EXECUTE_LOG_DIR, mode=0o700, exist_ok=True)
+    template_path = os.path.join(RESEARCH_PLAN_TEMPLATE_ROOT, f"{stem}.yaml")
+    ws_root = os.path.join(RESEARCH_PLAN_TEMPLATE_ROOT, f"{stem}-ws")
+    with open(template_path, "wb") as handle:
+        handle.write(raw)
+    os.chmod(template_path, 0o600)
+
+    log_path = os.path.join(PLAN_EXECUTE_LOG_DIR, f"{stem}.jsonl")
+    argv = [verify_bin, "execute-plan", "--plan", plan_id,
+            "--template", template_path, "--ws-root", ws_root,
+            "--network", network]
+    # 与 _rp_verify_json 同一套环境：子进程必须落在同一个计划库上，否则
+    # 「派发了」和「界面上那条计划」会是两库两回事。
+    spawn_env = os.environ.copy()
+    spawn_env["RP_DB_PATH"] = DB_PATH
+    spawn_env["RP_REPO_ROOT"] = REPO_ROOT
+    try:
+        with open(log_path, "ab", buffering=0) as log_fh:
+            proc = subprocess.Popen(
+                argv, stdout=log_fh, stderr=log_fh, env=spawn_env,
+                cwd=REPO_ROOT, start_new_session=True,
+            )
+    except OSError as exc:
+        raise ApiError(502, "verify_cmd_spawn_failed",
+                       f"rp-verify 启动失败（RP_VERIFY_BIN={verify_bin}）：{exc}") from exc
+    return {
+        "plan_id": plan_id,
+        "pid": proc.pid,
+        "network": network,
+        "template_path": template_path,
+        "template_sha256": hashlib.sha256(raw).hexdigest(),
+        "log": log_path,
+        "status_query": f"/api/research/plans/{plan_id}",
+        # 派发受理不等于执行成功：结论在计划项的五态里，客户端要轮询。
+        "note": ("accepted, not completed: poll status_query; each item settles "
+                 "to a five-state result and writes its own Evidence frames"),
+    }
 
 
 def handle_documents(_conn, params) -> dict:  # noqa: ARG001
@@ -6742,6 +8763,11 @@ API_ROUTES = {
     "/api/metrics": handle_api_metrics,
     "/api/resources": handle_resources,
     "/api/reviews": handle_reviews,
+    "/api/graph": handle_knowledge_graph,
+    "/api/skills/graph": handle_skill_tool_graph,
+    "/api/graph/export": handle_graph_export,
+    "/api/feedback-candidates": handle_feedback_candidates,
+    "/api/knowledge-cards": handle_knowledge_cards,
     "/api/review-batches": handle_review_batches,
     "/api/review-batches/detail": handle_review_batch_detail,
     "/api/review-batches/export": handle_review_batch_export,
@@ -6753,6 +8779,7 @@ API_ROUTES = {
     "/api/curated-pocs/summary": handle_curated_poc_summary,
     "/api/curated-pocs/governance": handle_curated_poc_governance,
     "/api/tools": handle_tools,
+    "/api/skills": handle_skills,
     "/api/mcp-catalog": handle_mcp_catalog,
     "/api/runs": handle_runs,
     "/api/runtime": handle_runtime,
@@ -6765,8 +8792,11 @@ API_ROUTES = {
     "/api/projects": handle_projects,
     "/api/research/assets": handle_research_assets,
     "/api/research/plans": handle_research_plans,
+    "/api/research/reports": handle_research_reports,
+    "/api/research/report-tasks": handle_research_report_tasks,
     "/api/research/evidence": handle_research_evidence,
     "/api/research/coverage": handle_research_coverage,
+    "/api/retrieval-evaluation": handle_retrieval_evaluation,
 }
 
 
@@ -6974,6 +9004,21 @@ class RpHandler(BaseHTTPRequestHandler):
                 if parsed.path == "/api/events":
                     self._handle_sse_events(params)
                     return
+                if parsed.path == "/api/qrel-review":
+                    batch_id = (params.get("batch_id") or [""])[0].strip()
+                    self.send_json(
+                        qrel_review_get(batch_id or None, getattr(self, "_audit_caller", None))
+                    )
+                    return
+                qrel_batch_match = re.fullmatch(r"/api/qrel-review/batches/([^/]+)", parsed.path)
+                if qrel_batch_match:
+                    self.send_json(
+                        qrel_review_get(
+                            unquote(qrel_batch_match.group(1)),
+                            getattr(self, "_audit_caller", None),
+                        )
+                    )
+                    return
                 handler = API_ROUTES.get(parsed.path)
                 if handler is not None:
                     conn = connect_ro()
@@ -7003,6 +9048,32 @@ class RpHandler(BaseHTTPRequestHandler):
                         unquote(ingestion_match.group(1)), workspace
                     ))
                     return
+                # P6 ToolRun 状态面：/api/tool-runs/<run_id>（只读，委托
+                # rp-tool status → rp-mcp rip.get_run_status，与创建同一条
+                # 受治理通道；状态里带终态 Artifact/Evidence 引用）。
+                if parsed.path.startswith("/api/tool-runs/"):
+                    rest = unquote(parsed.path[len("/api/tool-runs/"):]).strip("/")
+                    if rest and "/" not in rest:
+                        self.send_json(tool_run_status(rest))
+                        return
+                # P6 知识卡审核详情：/api/knowledge-cards/<kc-id>
+                if parsed.path.startswith("/api/knowledge-cards/"):
+                    card = unquote(
+                        parsed.path[len("/api/knowledge-cards/"):]
+                    ).strip("/")
+                    if card and "/" not in card:
+                        self.send_json(handle_knowledge_card_detail(None, params, card))
+                        return
+                # P6 知识反馈候选详情：/api/feedback-candidates/<kfc-id>
+                if parsed.path.startswith("/api/feedback-candidates/"):
+                    candidate = unquote(
+                        parsed.path[len("/api/feedback-candidates/"):]
+                    ).strip("/")
+                    if candidate and "/" not in candidate:
+                        self.send_json(handle_feedback_candidate_detail(
+                            None, params, candidate
+                        ))
+                        return
                 # P6-8 插件详情动态路径：/api/plugins/<id>?level=1|2|3
                 if parsed.path.startswith("/api/plugins/"):
                     plugin_id = unquote(parsed.path[len("/api/plugins/"):]).strip("/")
@@ -7036,14 +9107,41 @@ class RpHandler(BaseHTTPRequestHandler):
                     if plan_id and "/" not in plan_id:
                         self.send_json(handle_research_plan_detail(plan_id))
                         return
+                # P6 研究报告动态路径：/api/research/reports/<rep-id>（含 report_ir）。
+                if parsed.path.startswith("/api/research/reports/"):
+                    report_id = unquote(
+                        parsed.path[len("/api/research/reports/"):]
+                    ).strip("/")
+                    if report_id and "/" not in report_id:
+                        self.send_json(handle_research_report_detail(report_id))
+                        return
                 if parsed.path.startswith("/api/research/items/"):
                     item_id = unquote(parsed.path[len("/api/research/items/"):]).strip("/")
                     if item_id and "/" not in item_id:
                         self.send_json(handle_research_item_detail(item_id))
                         return
+                # Skill 正文动态路径：/api/skills/<id>/body（正文单独回读，
+                # 列表只给元数据）。必须先于任何 /api/skills/ 的 id 分支。
+                if parsed.path.startswith("/api/skills/"):
+                    rest = unquote(parsed.path[len("/api/skills/"):]).strip("/")
+                    if rest.endswith("/body"):
+                        self.send_json(get_skill_body(rest[: -len("/body")]))
+                        return
+                    if rest and "/" not in rest:
+                        detail_conn = connect_ro()
+                        try:
+                            self.send_json(handle_skills(detail_conn, {"skill_id": [rest]}))
+                        finally:
+                            detail_conn.close()
+                        return
                 # RIP3 P5-9b 证据档动态路径：/api/research/evidence/<id>（单条详情）。
                 if parsed.path.startswith("/api/research/evidence/"):
                     evidence_id = unquote(parsed.path[len("/api/research/evidence/"):]).strip("/")
+                    # Payload 分支必须先于纯详情匹配：/<id>/payload 含斜杠，
+                    # 旧分支的 "/" not in id 判定会让它静默落空。
+                    if evidence_id.endswith("/payload"):
+                        self.send_json(get_evidence_payload(evidence_id[: -len("/payload")]))
+                        return
                     if evidence_id and "/" not in evidence_id:
                         self.send_json(handle_research_evidence_detail(evidence_id))
                         return
@@ -7094,8 +9192,10 @@ class RpHandler(BaseHTTPRequestHandler):
             self.send_static_file(file_path)
         except ApiError as exc:
             self.send_api_error(exc)
-        except BrokenPipeError:
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A browser may cancel a fetch while navigating. This is a client
+            # disconnect, not a server-side 5xx.
+            self._audit_note(499)
         except Exception as exc:  # 兜底：不泄露堆栈给客户端
             self.send_json({"error": {"code": "internal", "message": f"内部错误：{exc}"}}, status=500)
         finally:
@@ -7240,8 +9340,8 @@ class RpHandler(BaseHTTPRequestHandler):
             self._reject_write()
         except ApiError as exc:
             self.send_api_error(exc)
-        except BrokenPipeError:
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self._audit_note(499)
         except Exception as exc:  # 兜底：不泄露堆栈给客户端
             self.send_json({"error": {"code": "internal", "message": f"内部错误：{exc}"}}, status=500)
         finally:
@@ -7267,8 +9367,8 @@ class RpHandler(BaseHTTPRequestHandler):
             self._reject_write()
         except ApiError as exc:
             self.send_api_error(exc)
-        except BrokenPipeError:
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self._audit_note(499)
         except Exception as exc:
             self.send_json({"error": {"code": "internal", "message": f"内部错误：{exc}"}}, status=500)
         finally:
@@ -7284,7 +9384,9 @@ class RpHandler(BaseHTTPRequestHandler):
         - /api/workflow-runs/<run_id>/{pause,resume,retry}（P8-3）：经
           rp-workflow 子进程走 workflow-engine 控制面与执行器；
         - /api/workflows（P8-4）：put 画布保存（definition-v1 经 rp-workflow
-          put 子进程落库，版本存储侧递增）。
+          put 子进程落库，版本存储侧递增）；
+        - /api/tool-runs（P6）：仅 T0 + network:none + no-secrets 本地工具，
+          经 rp-tool → rp-mcp → Tool Engine 派发，运行记录只写独立 ToolRun DB。
         其余路径保持只读 405。写端点强制 Bearer（鉴权关闭时明确拒绝写），
         鉴权四件套（require_auth / constant-time 比较 / 失败节流 / 写面
         强制鉴权）保持不变。P9-3 增量：全局限频先行（429 rate_limited +
@@ -7294,6 +9396,30 @@ class RpHandler(BaseHTTPRequestHandler):
         try:
             check_rate_limit()
             self.require_same_origin()
+            if parsed.path.startswith("/api/qrel-review"):
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(
+                        403,
+                        "auth_required_for_write",
+                        "qrel review writes require Bearer authentication",
+                    )
+                body = self._read_json_body(32_768)
+                if parsed.path == "/api/qrel-review/batches":
+                    self.send_json(qrel_review_create(body), status=201)
+                    return
+                judgment_match = re.fullmatch(
+                    r"/api/qrel-review/batches/([^/]+)/judgments", parsed.path
+                )
+                if judgment_match:
+                    payload = qrel_review_judge(
+                        unquote(judgment_match.group(1)),
+                        body,
+                        getattr(self, "_audit_caller", None),
+                    )
+                    self.send_json(payload, status=201)
+                    return
+                raise ApiError(404, "unknown_qrel_review_route", "Unknown qrel review write route")
             # RIP3 WSW-2 写面：CA 导出/重生成（confirm）+ listener start/stop。
             if parsed.path.startswith("/api/wsw/"):
                 self.require_auth()
@@ -7364,6 +9490,121 @@ class RpHandler(BaseHTTPRequestHandler):
                 payload = _rp_verify_json(["project-create", "--json", json.dumps(body, ensure_ascii=False)])
                 self.send_json(payload, status=201)
                 return
+            if parsed.path == "/api/tasks":
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write", "Research Task 写端点要求启用鉴权")
+                body = self._read_json_body()
+                if not isinstance(body, dict):
+                    raise ApiError(400, "bad_body", "JSON object body required")
+                self.send_json(research_task_create(body), status=201)
+                return
+            if parsed.path == "/api/research/plans":
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write", "Research Plan 写端点要求启用鉴权")
+                body = self._read_json_body()
+                if not isinstance(body, dict):
+                    raise ApiError(400, "bad_body", "JSON object body required")
+                self.send_json(research_plan_create(body), status=201)
+                return
+            if parsed.path == "/api/tool-runs":
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "ToolRun 写端点要求启用 Bearer 鉴权")
+                body = self._read_json_body(65_536 + 4096)
+                if not isinstance(body, dict):
+                    raise ApiError(400, "bad_body", "JSON object body required")
+                authorization = self.headers.get("Authorization", "")
+                caller_token = (
+                    authorization[7:].strip()
+                    if authorization.startswith("Bearer ") else None
+                )
+                # Preserve the legacy API audit branch, but resolve the mapped
+                # key again for the ToolRun's own caller attribution (rp-mcp
+                # resolves the same token before Engine.submit_for_caller).
+                run_caller = _resolve_caller_key(authorization.strip()) or getattr(
+                    self, "_audit_caller", None
+                )
+                self.send_json(tool_run_create(
+                    body, run_caller, caller_token
+                ), status=201)
+                return
+            # P6 ToolRun 取消面：协作式取消请求（仅 RUNNING /
+            # WAITING_FOR_RUNNER 受理，其余状态由引擎回 accepted=false，
+            # 不伪造终态）。写权在 Tool Engine，本进程零直连。
+            tool_run_cancel_match = re.fullmatch(r"/api/tool-runs/([^/]+)/cancel", parsed.path)
+            if tool_run_cancel_match:
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "ToolRun 取消端点要求启用 Bearer 鉴权")
+                self._read_json_body(4096)
+                self.send_json(
+                    tool_run_cancel(unquote(tool_run_cancel_match.group(1)))
+                )
+                return
+            # P6 图谱审核写面：经 rp-graph-review 子进程走
+            # intel_db::knowledge_graph 的两阶段审核（源先于关系），本进程
+            # 零直连 PG。批准动作会被引擎以「无置信度 / 无当前带哈希 Evidence
+            # 源」拒绝，该拒绝原样回 422。
+            if parsed.path.startswith("/api/graph/"):
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "图谱审核写端点要求启用鉴权")
+                relation_match = re.fullmatch(
+                    r"/api/graph/relations/([^/]+)/(approve|reject)", parsed.path
+                )
+                source_match = re.fullmatch(
+                    r"/api/graph/sources/([^/]+)/(approve|reject|quarantine)", parsed.path
+                )
+                if relation_match or source_match:
+                    body = self._read_json_body(4_096)
+                    if relation_match:
+                        self.send_json(graph_decide_relation(
+                            unquote(relation_match.group(1)), relation_match.group(2), body
+                        ))
+                        return
+                    self.send_json(graph_decide_source(
+                        unquote(source_match.group(1)), source_match.group(2), body
+                    ))
+                    return
+                raise ApiError(404, "unknown_graph_route", "Unknown graph write route")
+            # P6 知识卡审核决策：批准即进正式研究上下文，引擎侧双闸照常生效。
+            if parsed.path.startswith("/api/knowledge-cards/"):
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "知识卡审核写端点要求启用鉴权")
+                decision = re.fullmatch(
+                    r"/api/knowledge-cards/([^/]+)/(approve|reject|quarantine|deprecate)",
+                    parsed.path,
+                )
+                if decision:
+                    body = self._read_json_body(4_096)
+                    self.send_json(card_decide(
+                        unquote(decision.group(1)), decision.group(2), body
+                    ))
+                    return
+                raise ApiError(404, "unknown_card_route", "Unknown knowledge card route")
+            # P6 知识反馈候选决策：Promote 只铸出 CANDIDATE 态知识卡，不发布。
+            if parsed.path.startswith("/api/feedback-candidates/"):
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "知识候选审核写端点要求启用鉴权")
+                decision = re.fullmatch(
+                    r"/api/feedback-candidates/([^/]+)/(promote|reject)", parsed.path
+                )
+                if decision:
+                    body = self._read_json_body(4_096)
+                    self.send_json(feedback_decide(
+                        unquote(decision.group(1)), decision.group(2), body
+                    ))
+                    return
+                raise ApiError(404, "unknown_feedback_route", "Unknown feedback candidate route")
             if parsed.path == "/api/research/assets":
                 self.require_auth()
                 if not AUTH_ENABLED:
@@ -7476,6 +9717,16 @@ class RpHandler(BaseHTTPRequestHandler):
                                    "验证计划控制端点要求启用鉴权（配置 RP_AUTH_TOKEN 或令牌文件）")
                 self.send_json(research_plan_control(parts[4], unquote(parts[3])))
                 return
+            # P6 执行派发面：/api/research/plans/<plan_id>/execute（异步受理）。
+            if len(parts) == 5 and parts[0] == "api" and parts[1] == "research" \
+                    and parts[2] == "plans" and parts[4] == "execute":
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(403, "auth_required_for_write",
+                                   "验证计划执行端点要求启用鉴权（配置 RP_AUTH_TOKEN 或令牌文件）")
+                body = self._read_json_body(65536)
+                self.send_json(research_plan_execute(unquote(parts[3]), body))
+                return
             if not parsed.path.startswith("/api/plugins/"):
                 raise ApiError(405, "readonly", "只读工作台：该路径不提供写端点")
             self.require_auth()
@@ -7500,6 +9751,8 @@ class RpHandler(BaseHTTPRequestHandler):
             raise ApiError(404, "no_route", f"未知写端点：{parsed.path}")
         except ApiError as exc:
             self.send_api_error(exc)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self._audit_note(499)
         except Exception as exc:  # 兜底：不泄露堆栈
             self.send_json({"error": {"code": "internal", "message": f"内部错误：{exc}"}}, status=500)
         finally:

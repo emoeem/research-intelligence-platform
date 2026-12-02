@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import {
   Bell,
+  BookOpen,
+  FileText,
   Bot,
   ChevronRight,
   CirclePlay,
@@ -66,6 +68,8 @@ const ICONS: Record<WorkspaceIconKey, LucideIcon> = {
   settings: Settings,
   globe: Globe,
   refreshCw: RefreshCw,
+  bookOpen: BookOpen,
+  fileText: FileText,
 };
 
 const NAV_GROUPS: readonly WorkspaceGroup[] = ["workspace", "capabilities", "operations", "system"];

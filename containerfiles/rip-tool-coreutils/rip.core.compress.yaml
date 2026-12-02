@@ -11,13 +11,13 @@ kind: "tool"
 family: "utility"
 runtime:
   type: "podman_host"
-  image: "localhost/rip-tool-coreutils:latest@sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf"
+  image: "localhost/rip-tool-coreutils:latest@sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9"
   readonly_rootfs: true
   mounts:
-      role: "input"
+    - role: "input"
       path: "/task/in"
       mode: "ro"
-      role: "output"
+    - role: "output"
       path: "/task/out"
       mode: "rw"
   entrypoint:
@@ -49,13 +49,14 @@ health:
   on_run_recover: true
 provenance:
   origin: "rip-native"
-  source_repo: "containerfiles/rip-tool-coreutils（本仓库，自研纯标准库入口）"
+  source_repo: "containerfiles/rip-tool-coreutils（本仓库；共享入口含 PyO3/Rust core_hash）"
   license: "repo-internal"
-  dependencies: []
-  image_digest: "sha256:49436f71b66974631ffc4ea7ac805c95bfa07d4d5fb00423c3d5c7ea9b18acaf"
+  dependencies:
+    - "Offline-bundled rip-core-hash PyO3 0.30.1 abi3 extension; RustCrypto md-5 0.11.0, sha1 0.11.0 and sha2 0.11.3 (all MIT OR Apache-2.0)."
+  image_digest: "sha256:dc4db37672571f06fa7f694bbba9aeb614c773f3cd1f824a35fe06561418cdb9"
   known_limits:
     - "untar 固定 filter=data（拒绝绝对路径与 .. 成员）"
-  tested: "P3-4 批次端到端实测（crates/tool-engine/tests/core_utils_e2e.rs：五 run 经 Gateway::dispatch 全链 + artifact sha256 对账 + 坏输入/截断负例）"
+  tested: "rust-anything gate: 19/19 checks and 6/6 differential cases; core_utils_e2e: 3/3 tests, four hash algorithms through Gateway/Podman plus artifact/error regressions."
 context:
   summary: "Core Utilities：RIP Core Compress"
   tags:
@@ -65,7 +66,7 @@ context:
 id: "rip.core.compress"
 name: "RIP Core Compress"
 version: "0.1.0"
-description: "Core Utilities Pack（计划 §14:776）：共用 coreutils 镜像与 core_tools.py 入口（argv op 分派），纯标准库，network.mode=none 纯本地变换：gzip/gunzip/tar/untar（untar 走 tarfile filter=data 防路径穿越）"
+description: "Core Utilities Pack：gzip/gunzip/tar/untar 由 Python 标准库处理，产物 sha256 由共享 Rust/PyO3 core_hash 流式计算；network.mode=none。"
 input_schema:
   type: "object"
   required:
@@ -113,7 +114,7 @@ output_schema:
       type: "integer"
 idempotent: false
 examples:
-    input:
+  - input:
       mode: "gzip"
       src: "/task/in/sample.txt"
     output_hint:

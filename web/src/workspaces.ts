@@ -44,7 +44,9 @@ export type WorkspaceIconKey =
   | "shieldCheck"
   | "settings"
   | "globe"
-  | "refreshCw";
+  | "refreshCw"
+  | "bookOpen"
+  | "fileText";
 
 /** 键全集（测试用：数据里出现的图标键必须都在其中）。 */
 export const WORKSPACE_ICON_KEYS: readonly WorkspaceIconKey[] = [
@@ -62,6 +64,8 @@ export const WORKSPACE_ICON_KEYS: readonly WorkspaceIconKey[] = [
   "settings",
   "globe",
   "refreshCw",
+  "bookOpen",
+  "fileText",
 ];
 
 export interface WorkspaceNavItem {
@@ -167,24 +171,38 @@ export const WORKSPACES: readonly Workspace[] = [
       },
       {
         order: 5,
+        to: "/research/qrel-review",
+        label: "检索评审",
+        icon: "shieldCheck",
+        hint: "隔离的人工 0–3 检索相关性判断与完整批次指标",
+      },
+      {
+        order: 6,
         to: "/research/plans",
         label: "验证计划",
         icon: "shieldCheck",
         hint: "验证计划与五态结果（P5-6：暂停/恢复/取消控制面）",
       },
       {
-        order: 6,
+        order: 7,
         to: "/research/evidence",
         label: "证据",
         icon: "database",
         hint: "证据档列表与详情（P5-9b：SHA256/六 ID 跳转/Raw 与 Pretty）",
       },
       {
-        order: 7,
+        order: 8,
         to: "/research/coverage",
         label: "覆盖矩阵",
         icon: "radar",
         hint: "七维五态覆盖与盲区（P5-8 coverage-show 面）",
+      },
+      {
+        order: 9,
+        to: "/research/reports",
+        label: "报告台账",
+        icon: "fileText",
+        hint: "研究报告回读（P6：任务 → 报告，正文按需单独读取）",
       },
     ],
   },
@@ -204,6 +222,13 @@ export const WORKSPACES: readonly Workspace[] = [
         label: "文档中心",
         icon: "folderKanban",
         hint: "研究资料导入、版本与来源管理（RIP3）",
+      },
+      {
+        order: 3,
+        to: "/skills",
+        label: "技能库",
+        icon: "bookOpen",
+        hint: "红队技能目录与正文回读（125 条 RTIS 技能）",
       },
     ],
   },

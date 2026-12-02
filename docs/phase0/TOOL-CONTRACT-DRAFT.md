@@ -76,6 +76,9 @@
 
 ### 2.2 runtime 分类型必填字段
 
+所有 runtime 可选声明 `dispatch_scope`：缺省或 `direct` 表示可经通用派发面调用；
+`orchestrator_only` 表示通用 ToolRun/MCP 派发必须在落 Run 行前拒绝，仅由拥有该工具的编排器调用。
+
 | runtime.type | 必填字段 | 说明 |
 |---|---|---|
 | `podman_vm` | `image`（必须 digest 固定 `@sha256:<64hex>`）、`entrypoint`（数组）；可选 `user`（默认非 root）、`readonly_rootfs`（默认 true）、`mounts`（role 为 input/output，路径限任务目录）、`env`（值支持 `{{run_id}}` 等模板变量） | 对齐计划 §4.4:183-186 与 §5.4 容器约束（同文件 300-318 行：非 root、只读根文件系统、只挂任务目录、不挂宿主机目录与容器 Socket） |

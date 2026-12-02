@@ -12,7 +12,7 @@
 import type { DataColumn } from "../../components/data";
 import { translateUi } from "../../i18n";
 
-/** /api/tasks 行（research_task ETL 镜像，只读）。 */
+/** /api/tasks 行（RTIS 源任务或其只读 ETL 镜像）。 */
 export interface ResearchTaskRow {
   task_id: string;
   title: string;
@@ -193,6 +193,19 @@ export interface ResearchPlanList {
   source?: string;
   limit?: number;
   items?: ResearchPlanRow[];
+}
+
+/** POST /api/research/plans/<id>/execute 的受理形状（P6）。
+ *  注意它是「已受理」不是「已完成」：结论在计划项的五态里。 */
+export interface PlanExecuteAccepted {
+  plan_id: string;
+  pid: number;
+  network: string;
+  template_path: string;
+  template_sha256: string;
+  log: string;
+  status_query: string;
+  note: string;
 }
 
 /** 计划状态词表（020 迁移 CHECK；与 PlanStatus domain 词表一致）。 */

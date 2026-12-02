@@ -65,6 +65,11 @@ const ResearchKnowledgePage = lazy(() =>
     default: m.ResearchKnowledgePage,
   })),
 );
+const ResearchQrelReviewPage = lazy(() =>
+  import("./routes/research/ResearchQrelReviewPage").then((m) => ({
+    default: m.ResearchQrelReviewPage,
+  })),
+);
 const ResearchPlansPage = lazy(() =>
   import("./routes/research/ResearchPlansPage").then((m) => ({
     default: m.ResearchPlansPage,
@@ -75,9 +80,19 @@ const ResearchEvidencePage = lazy(() =>
     default: m.ResearchEvidencePage,
   })),
 );
+const ResearchEvidenceDetailPage = lazy(() =>
+  import("./routes/research/ResearchEvidenceDetailPage").then((m) => ({
+    default: m.ResearchEvidenceDetailPage,
+  })),
+);
 const ResearchCoveragePage = lazy(() =>
   import("./routes/research/ResearchCoveragePage").then((m) => ({
     default: m.ResearchCoveragePage,
+  })),
+);
+const ResearchReportsPage = lazy(() =>
+  import("./routes/research/ResearchReportsPage").then((m) => ({
+    default: m.ResearchReportsPage,
   })),
 );
 const AgentsPage = lazy(() =>
@@ -85,6 +100,9 @@ const AgentsPage = lazy(() =>
 );
 const DocumentsPage = lazy(() =>
   import("./routes/DocumentsPage").then((m) => ({ default: m.DocumentsPage })),
+);
+const SkillsPage = lazy(() =>
+  import("./routes/SkillsPage").then((m) => ({ default: m.SkillsPage })),
 );
 const WorkflowsPage = lazy(() =>
   import("./routes/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })),
@@ -156,6 +174,7 @@ export function App() {
             <Route path="projects" element={lazyElement(<ProjectsPage />)} />
             <Route path="knowledge" element={lazyElement(<KnowledgePage />)} />
             <Route path="documents" element={lazyElement(<DocumentsPage />)} />
+            <Route path="skills" element={lazyElement(<SkillsPage />)} />
             <Route path="tools" element={lazyElement(<ToolCenterPage />)} />
             <Route path="tools/:toolId" element={lazyElement(<ToolDetailPage />)} />
             <Route path="runs" element={lazyElement(<RunsPage />)} />
@@ -172,9 +191,18 @@ export function App() {
             />
             <Route path="research/assets" element={lazyElement(<ResearchAssetsPage />)} />
             <Route path="research/knowledge" element={lazyElement(<ResearchKnowledgePage />)} />
+            <Route path="research/qrel-review" element={lazyElement(<ResearchQrelReviewPage />)} />
             <Route path="research/plans" element={lazyElement(<ResearchPlansPage />)} />
             <Route path="research/evidence" element={lazyElement(<ResearchEvidencePage />)} />
+            <Route
+              path="research/evidence/:evidenceId"
+              element={lazyElement(<ResearchEvidenceDetailPage />)}
+            />
             <Route path="research/coverage" element={lazyElement(<ResearchCoveragePage />)} />
+            <Route
+              path="research/reports"
+              element={lazyElement(<ResearchReportsPage />)}
+            />
             <Route path="agents" element={lazyElement(<AgentsPage />)} />
             <Route path="workflows" element={lazyElement(<WorkflowsPage />)} />
             <Route path="settings" element={lazyElement(<SettingsPage />)} />

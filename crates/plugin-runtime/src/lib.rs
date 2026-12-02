@@ -34,6 +34,7 @@ pub mod knowledge_review;
 pub mod paths;
 pub mod retention;
 pub mod source_fetch;
+pub mod source_rights;
 pub mod source_sync;
 pub mod state_store;
 pub mod store;
@@ -50,8 +51,8 @@ pub use health::{
 };
 pub use ingest::{
     ingest_knowledge_source, ingest_knowledge_source_with_opts, report_json as ingest_report_json,
-    IngestOptions, IngestReport, CONTENT_KINDS, EXTENDED_CONTENT_KINDS, INGEST_PERMISSION_REQUIRED,
-    RTIS_CONTENT_KINDS,
+    IngestOptions, IngestReport, StixDecodedBundle, CONTENT_KINDS, EXTENDED_CONTENT_KINDS,
+    INGEST_PERMISSION_REQUIRED, RTIS_CONTENT_KINDS,
 };
 pub use paths::{
     LayoutReport, PathsError, PluginPaths, ResolveOptions, CONFIG_KEY_DATA_DIR,
@@ -59,7 +60,13 @@ pub use paths::{
     STATE_FILE_NAME, TRANSITIONS_FILE_NAME,
 };
 pub use retention::{RetentionAction, RetentionItem, RetentionReport};
-pub use source_sync::{SyncAttempt, SyncOptions, SyncReport};
+pub use source_rights::{
+    set_source_rights, source_rights as source_rights_record, validate_stix_source_rights,
+    RightsDecision, RightsStatus, SourceRightsRecord, StorageScope,
+};
+pub use source_sync::{
+    sync_knowledge_source_with_stix_decoder, SyncAttempt, SyncOptions, SyncReport,
+};
 pub use state_store::{snapshot_of, transition_record, StateStore};
 pub use store::{capabilities_from_manifest, PluginStore};
 pub use upgrade::{CleanupReport, SkippedDir, UpgradeOutcome, UpgradePlan};

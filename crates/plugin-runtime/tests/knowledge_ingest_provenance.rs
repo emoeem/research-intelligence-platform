@@ -272,6 +272,23 @@ fn ingest_permission_gate() {
     assert!(kind_counts(&pool, "knowledge.fixture.corpus").is_empty());
 }
 
+#[test]
+fn direct_stix_ingest_requires_approved_source_rights() {
+    let root = unique("stix-rights");
+    let pkg = build_corpus(&root);
+    let mut manifest = fixture_manifest();
+    manifest.as_object_mut().unwrap()["permissions"] = json!({"data_access": "ingest_via_api"});
+    manifest["capabilities"][0]["provides"]["kinds"]["catalog_entry"] =
+        json!({"parser": "attack_stix_json"});
+
+    let pool = memory_pool();
+    database::migrate(&pool, &migrations_dir()).unwrap();
+
+    let err = ingest_knowledge_source(&pool, &manifest, &pkg).unwrap_err();
+    assert_eq!(err.code, "source_rights_unreviewed");
+    assert!(kind_counts(&pool, "fixture-corpus").is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // content_kinds 白名单外拒绝
 // ---------------------------------------------------------------------------

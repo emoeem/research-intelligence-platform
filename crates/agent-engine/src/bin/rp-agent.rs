@@ -441,6 +441,7 @@ fn resolve_python_worker(
                 working_dir,
                 restart: RestartPolicy::Pooled,
                 extra_env,
+                inherit_environment: true,
                 handshake_timeout: Duration::from_secs(10),
                 venv_config,
                 venv_identity: None,
@@ -846,6 +847,20 @@ fn run() -> i32 {
                 LoopConfig {
                     workspace_id: flags.workspace.clone(),
                     max_tool_calls: flags.max_tool_calls,
+                    // P5 钉定：规划器身份取「真正装配的实现名/用户选的模式」，
+                    // 不是把 CLI 参数原样抄一遍——两者一起才说明这次是谁在规划。
+                    planner_identity: format!(
+                        "{}/{}",
+                        planner_impl_name(&flags.planner),
+                        flags.planner
+                    ),
+                    execution_mode: "host".to_string(),
+                    runtime_identity: Some(format!(
+                        "rip-agent/{} rustc-{}",
+                        env!("CARGO_PKG_VERSION"),
+                        option_env!("RUSTC_VERSION").unwrap_or("unknown")
+                    )),
+                    ..LoopConfig::default()
                 },
             )
             .with_control(agent_engine::control::RunControlConfig {
@@ -918,6 +933,17 @@ fn run() -> i32 {
             }
         }
         _ => usage(),
+    }
+}
+
+/// 规划器实现名（P5 钉定面：身份必须指向真实跑起来的实现，而不是 CLI 词）。
+fn planner_impl_name(mode: &str) -> &'static str {
+    match mode {
+        // auto 在装配阶段解析成 llm 或 keyword；这里只标注 auto 模式本身，
+        // 具体实现由 loop 侧按实际装配填写（本函数只处理显式模式）。
+        "llm" => "LlmPlanner",
+        "keyword" => "KeywordSearchPlanner",
+        _ => "AutoPlanner",
     }
 }
 

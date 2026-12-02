@@ -889,6 +889,17 @@ impl AgentLoopDriver {
                     .clone()
                     .unwrap_or_else(|| self.workspace.clone()),
                 max_tool_calls: self.max_tool_calls,
+                // P5 钉定：workflow agent 节点的执行是同一次 workflow run 的
+                // 一部分，所以工作流定义版本必须随 pins 走——否则「这个结论
+                // 由哪个版本的工作流产生」在事后无从确认。查不到就留空，
+                // 不拿「当前最新版」冒充执行时版本。
+                planner_identity: "LlmPlanner/workflow-node".to_string(),
+                execution_mode: "host".to_string(),
+                workflow_definition_version: self
+                    .lookup_run_workflow(&request.run_id)
+                    .map(|(id, version)| format!("{id}@v{version}")),
+                runtime_identity: Some(format!("rip-workflow/{}", env!("CARGO_PKG_VERSION"))),
+                ..LoopConfig::default()
             },
         );
         // MA-3 D8（D7 帽值解析点同款）：caller 绑定在位时 caller_budget 表
@@ -993,6 +1004,25 @@ impl AgentLoopDriver {
             })
             .ok()
             .flatten()
+            .flatten()
+    }
+
+    /// run 头行的 workflow 身份（id + 钉定版本），供 P5 钉定面使用。
+    ///
+    /// 只读 run 行自身记录的值——`workflow_run.workflow_version` 是创建时
+    /// 钉定的版本，不是「现在最新版」。查不到返回 None（钉定里就不写），
+    /// 绝不用当前定义版本顶替执行时版本。
+    fn lookup_run_workflow(&self, run_id: &str) -> Option<(String, u32)> {
+        self.pool
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT workflow_id, workflow_version FROM workflow_run WHERE run_id = ?1",
+                    [run_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)),
+                )
+                .optional()
+            })
+            .ok()
             .flatten()
     }
 
@@ -1102,6 +1132,7 @@ fn resolve_python_worker_value(
         working_dir,
         restart: RestartPolicy::Pooled,
         extra_env: Vec::new(),
+        inherit_environment: true,
         handshake_timeout: std::time::Duration::from_secs(10),
         // RT-2 additive 字段；缝 5 承接（RT-3 S5）：runtime.venv 在场时构造
         // VenvConfig 注入（dispatch.rs:920-933 同款），venv 探测 fail-closed

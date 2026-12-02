@@ -1,0 +1,7 @@
+rules:
+  - id: rip.python.dynamic-eval
+    languages:
+      - python
+    message: Avoid evaluating dynamically constructed Python expressions.
+    severity: WARNING
+    pattern: eval(...)

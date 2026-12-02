@@ -15,6 +15,8 @@ tool-registry = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
+# rip-semgrep-guard：源码指纹/证据摘录校验用。
+sha2 = "0.10"
 
 [dev-dependencies]
 # P3-3 端到端经 Gateway::dispatch 派发（不绕过 Gateway 直调 Adapter）；
@@ -33,3 +35,8 @@ path = "src/bin/rp-knowledge-fetch.rs"
 # P10-2：镜像 digest 台账 CLI（ADR §6 镜像回滚语义命令载具）。
 name = "rp-image-pin"
 path = "src/bin/rp-image-pin.rs"
+
+[[bin]]
+# P7：semgrep 规则包指纹闸（守卫装载前校验规则目录指纹）。
+name = "rip-semgrep-guard"
+path = "src/bin/rip-semgrep-guard.rs"

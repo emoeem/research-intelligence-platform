@@ -545,6 +545,39 @@ fn run_tool_unknown_tool_is_rejected_and_lands_no_run_row() {
     proc.wait_exit();
 }
 
+#[test]
+fn run_tool_orchestrator_only_manifest_is_rejected_before_submission() {
+    let fix = fixture("orchestrator-only");
+    let mut manifest = write_t2_demo_manifest(&fix);
+    manifest["runtime"]["dispatch_scope"] = json!("orchestrator_only");
+    manifest["permission_level"] = json!("T0");
+    std::fs::write(
+        fix.extra_manifest_dir
+            .join(format!("{T2_DEMO_MANIFEST_ID}.json")),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .expect("write orchestrator-only manifest");
+    register_manifest(&fix, &manifest);
+
+    let mut proc = fix.server("tok");
+    proc.handshake("2024-11-05");
+    let reply = proc.call(
+        "rip.run_tool",
+        json!({"tool_id": T2_DEMO_MANIFEST_ID, "input": {"text": "ignored"}}),
+    );
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    let payload = payload_of(&reply);
+    assert!(
+        payload["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("restricted to its owning orchestrator"),
+        "direct dispatch must report the manifest restriction: {payload}"
+    );
+    assert_eq!(count(&fix, "tool_run", "1=1"), 0);
+    proc.wait_exit();
+}
+
 // ---------------------------------------------------------------------------
 // 判据六：QUEUED run 的协作式取消（D-TC-04 受理面）
 // ---------------------------------------------------------------------------

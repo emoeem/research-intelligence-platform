@@ -1,0 +1,110 @@
+{
+  "schema_version": "1",
+  "id": "rip.knowledge.stix.interop",
+  "name": "STIX 2.1 Interoperability",
+  "version": "0.1.0",
+  "kind": "tool",
+  "family": "data_processing",
+  "description": "Offline STIX 2.1 Bundle import validation, normalization and standards-compliant export. This tool does not persist data.",
+  "runtime": {
+    "type": "python_worker",
+    "protocol_version": "1",
+    "worker_name": "stix-interop-worker",
+    "command": [
+      "python3",
+      "-I",
+      "workers/python/stix_interop_worker.py"
+    ],
+    "working_dir": "repo://research-platform",
+    "restart": "per_run",
+    "venv": {
+      "path": "workers/python/.venv",
+      "requirements_lock": "workers/python/requirements.lock.txt",
+      "direct_deps": ["stix2"]
+    }
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["op"],
+    "properties": {
+      "op": {"type": "string", "enum": ["import", "export"]},
+      "bundle_json": {"type": "string", "maxLength": 33554432},
+      "objects": {"type": "array", "maxItems": 10000, "items": {"type": "object"}}
+    },
+    "allOf": [
+      {
+        "if": {"properties": {"op": {"const": "import"}}, "required": ["op"]},
+        "then": {"required": ["bundle_json"], "not": {"required": ["objects"]}}
+      },
+      {
+        "if": {"properties": {"op": {"const": "export"}}, "required": ["op"]},
+        "then": {"required": ["objects"], "not": {"required": ["bundle_json"]}}
+      }
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "required": ["operation", "spec_version", "object_count", "object_type_counts", "write_performed"],
+    "properties": {
+      "operation": {"type": "string", "enum": ["import", "export"]},
+      "spec_version": {"type": "string", "const": "2.1"},
+      "bundle_id": {"type": "string"},
+      "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+      "bundle_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+      "object_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+      "relationship_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+      "unresolved_relationship_refs": {"type": "array", "items": {"type": "object"}},
+      "object_type_counts": {"type": "object"},
+      "objects": {"type": "array", "maxItems": 10000, "items": {"type": "object"}},
+      "bundle_json": {"type": "string", "maxLength": 50331648},
+      "write_performed": {"type": "boolean", "const": false}
+    }
+  },
+  "resources": {
+    "cpu": "1",
+    "memory": "1024Mi",
+    "timeout_seconds": 120,
+    "max_output_bytes": 50331648
+  },
+  "network": {"mode": "none"},
+  "secrets": [],
+  "permission_level": "T0",
+  "idempotent": true,
+  "health": {
+    "probe": {
+      "type": "worker_ping",
+      "timeout_ms": 2000,
+      "interval_seconds": 300,
+      "degraded_after": 1,
+      "broken_after": 3
+    },
+    "on_run_recover": false
+  },
+  "provenance": {
+    "origin": "rip-native",
+    "source_path": "workers/python/stix_interop_worker.py",
+    "license": "repo-internal",
+    "dependencies": [
+      "OASIS stix2==3.0.2 (BSD-3-Clause), project hash-locked."
+    ],
+    "known_limits": [
+      "Import is a validation/normalization operation only and performs no database writes.",
+      "Relationship references not present in the Bundle are reported as unresolved rather than invented.",
+      "Import rights approval, entity identity mapping, Evidence attachment and reviewer approval remain separate governance steps.",
+      "Native network:none is a policy declaration, not an OS-level sandbox."
+    ],
+    "tested": "STIX 2.1 import/export round-trip, duplicate IDs, duplicate JSON keys, invalid versions and unresolved relationship references."
+  },
+  "context": {
+    "summary": "Offline STIX 2.1 interoperability worker; import and export are deterministic validation operations.",
+    "docs": "docs/rip3/RIP3-STIX-LIBRARY-EVALUATION-2026-12-01.md",
+    "tags": ["stix", "stix-2.1", "import", "export", "interoperability"]
+  },
+  "examples": [
+    {
+      "input": {"op": "import", "bundle_json": "{\"type\":\"bundle\",\"id\":\"bundle--00000000-0000-4000-8000-000000000001\",\"objects\":[]}" },
+      "output_hint": {"operation": "import", "spec_version": "2.1", "object_count": 0, "object_type_counts": {}, "relationship_count": 0, "unresolved_relationship_refs": [], "objects": [], "write_performed": false}
+    }
+  ]
+}

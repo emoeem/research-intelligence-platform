@@ -187,6 +187,10 @@ fn builtin_agent_closes_loop_with_broker_knowledge_and_tool_evidence() {
     // ---- 报告面 ----
     assert_eq!(report.state, "SUCCEEDED", "report: {report:?}");
     assert_eq!(report.intent_status, "ok");
+    assert!(
+        report.pins.environment_metadata_sha256.is_none(),
+        "run_id is correlation metadata, not an environment snapshot"
+    );
     assert_eq!(report.steps.len(), 1, "report: {report:?}");
     let step = &report.steps[0];
     assert_eq!(step.tool_id, "rip.kb.keyword_search");
