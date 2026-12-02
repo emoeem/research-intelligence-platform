@@ -15,6 +15,7 @@ fn binary() -> std::path::PathBuf {
 fn run(args: &[&str], dsn: Option<&str>) -> (i32, String, String) {
     let mut command = Command::new(binary());
     command.args(args);
+    command.env_remove("RP_DB_PATH");
     match dsn {
         Some(value) => command.env("RP_PG_DSN", value),
         None => command.env_remove("RP_PG_DSN"),
@@ -28,16 +29,37 @@ fn run(args: &[&str], dsn: Option<&str>) -> (i32, String, String) {
 }
 
 #[test]
-fn help_exits_zero_and_lists_the_three_commands() {
+fn help_exits_zero_and_lists_report_commands() {
     let (code, stdout, _) = run(&["--help"], None);
     assert_eq!(code, 0, "--help 必须 exit 0");
-    for verb in ["list", "show", "tasks"] {
+    for verb in ["list", "show", "tasks", "generate", "evaluate"] {
         assert!(stdout.contains(verb), "帮助文本应列出 {verb}");
     }
     assert!(
         stdout.contains("RP_PG_DSN"),
         "帮助文本应说明运行配置，否则操作者不知道连的是哪个库"
     );
+}
+
+#[test]
+fn malformed_plan_id_is_rejected_before_database_access() {
+    let (code, stdout, _) = run(&["generate", "--plan", "vp-"], None);
+    assert_eq!(code, 1);
+    assert!(stdout.contains("bad_plan_id"), "got {stdout}");
+}
+
+#[test]
+fn generation_requires_an_explicit_operations_database_before_pg_connect() {
+    let (code, stdout, _) = run(
+        &["generate", "--plan", "vp-test-1"],
+        Some("postgres://u:p@127.0.0.1:1/absent"),
+    );
+    assert_eq!(code, 1);
+    assert!(
+        stdout.contains("db_path_missing"),
+        "RP_DB_PATH must be checked before PG connect, got {stdout}"
+    );
+    assert!(!stdout.contains("pg_connect_failed"));
 }
 
 #[test]
@@ -60,6 +82,7 @@ fn database_commands_refuse_to_guess_a_dsn() {
         vec!["list"],
         vec!["tasks"],
         vec!["show", "--report", "rep-abc"],
+        vec!["evaluate", "--report", "rep-abc"],
     ] {
         let (code, stdout, _) = run(&args, None);
         assert_eq!(code, 1, "{args:?} 缺 DSN 必须 exit 1");
@@ -86,6 +109,17 @@ fn a_malformed_report_id_is_rejected_before_any_connection() {
         !stdout.contains("pg_connect_failed"),
         "畸形参数必须在连库之前被拒"
     );
+}
+
+#[test]
+fn malformed_evaluation_report_id_is_rejected_before_any_connection() {
+    let (code, stdout, _) = run(
+        &["evaluate", "--report", "rep-../bad"],
+        Some("postgres://u:p@127.0.0.1:1/absent"),
+    );
+    assert_eq!(code, 1);
+    assert!(stdout.contains("bad_report_id"), "got {stdout}");
+    assert!(!stdout.contains("pg_connect_failed"));
 }
 
 #[test]

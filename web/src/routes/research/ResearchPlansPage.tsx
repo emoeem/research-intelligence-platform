@@ -30,19 +30,21 @@ import {
   type ResearchPlanRow,
 } from "./shared";
 
-type ControlAction = "pause" | "resume" | "cancel" | "execute";
+type ControlAction = "pause" | "resume" | "cancel" | "execute" | "report";
 
 /** 状态 → 可用控制动作（§5.9：暂停/恢复/取消；终态不可迁出，不渲染按钮）。
  *  只有 ready 能派发：execute-plan 在 CLI 侧也拒绝其他状态，界面不制造
  *  一个按下去必然 409 的按钮。 */
-function controlActions(status: string): ControlAction[] {
-  switch (status) {
+function controlActions(plan: ResearchPlanRow): ControlAction[] {
+  switch (plan.status) {
     case "ready":
       return ["execute"];
     case "executing":
       return ["pause", "cancel"];
     case "paused":
       return ["resume", "cancel"];
+    case "completed":
+      return plan.task_ref ? ["report"] : [];
     default:
       return [];
   }
@@ -53,6 +55,7 @@ const ACTION_LABELS: Record<ControlAction, string> = {
   pause: "暂停",
   resume: "恢复",
   cancel: "取消",
+  report: "生成报告",
 };
 
 const NETWORK_MODES = ["none", "egress"] as const;
@@ -131,6 +134,19 @@ export function ResearchPlansPage() {
           `${translateUi("已受理")}（pid ${accepted.pid}，network ${accepted.network}）：`
             + translateUi("结论在计划项的五态里，需轮询；模板摘要")
             + ` ${accepted.template_sha256.slice(0, 16)}…`,
+        );
+      } else if (action === "report") {
+        const generated = await apiSend<{
+          report_id: string;
+          evaluation_status: string;
+        }>(
+          "POST",
+          `/api/research/plans/${encodeURIComponent(plan.plan_id)}/report`,
+        );
+        setDispatchNote(
+          `${translateUi("报告已生成")} ${generated.report_id} · `
+            + `${translateUi("评估状态")} ${generated.evaluation_status} · `
+            + translateUi("缺少独立 ground truth 时不会标为 PASS。"),
         );
       } else {
         await apiSend<{ plan_id: string; status: string }>(
@@ -255,7 +271,7 @@ export function ResearchPlansPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((plan) => {
-            const actions = controlActions(plan.status);
+            const actions = controlActions(plan);
             const counts = plan.result_counts ?? {};
             return (
               <div

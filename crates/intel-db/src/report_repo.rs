@@ -9,7 +9,7 @@
 //! 本层只收 `serde_json::Value`（不引 report-engine 类型——避免 crate 反向依赖）。
 //! RTIS 零接触：report_ir 内 `rtis://` 引用只读透传零解析（6A 红线 4 词形）。
 
-use crate::{new_entity_id, IntelError, IntelResult, PgPool};
+use crate::{IntelError, IntelResult, PgPool};
 use postgres::Row;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,33 +49,53 @@ pub struct StoredReport {
     pub created_at: String,
 }
 
-/// 写报告（生成 `rep-` ID；format_exports 缺省 `{}`）。
+/// 写合法的 Report IR v1。报告 ID 由 IR 提供并校验，避免数据库主键与 IR
+/// 内的 `report_id` 分叉；相同 ID 与相同内容重放为幂等读取，内容冲突拒绝。
 pub fn store_report(pool: &PgPool, input: &StoreReportInput) -> IntelResult<StoredReport> {
     if input.task_id.trim().is_empty() {
         return Err(IntelError::Invalid("task_id must be non-empty".to_string()));
     }
-    if !input.report_ir.is_object() {
+    report_engine::validate_ir(&input.report_ir)
+        .map_err(|error| IntelError::Invalid(format!("report_ir invalid: {error}")))?;
+    let report_id = input
+        .report_ir
+        .get("report_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| IntelError::Invalid("report_ir.report_id is required".to_string()))?
+        .to_owned();
+    if input
+        .report_ir
+        .pointer("/task_ref/task_id")
+        .and_then(Value::as_str)
+        .is_some_and(|task_id| task_id != input.task_id)
+    {
         return Err(IntelError::Invalid(
-            "report_ir must be a JSON object (Report IR v1)".to_string(),
+            "report_ir.task_ref.task_id must match StoreReportInput.task_id".to_string(),
         ));
     }
-    let report_id = new_entity_id("rep-");
     let mut conn = pool.get()?;
-    conn.execute(
-        "INSERT INTO reports (report_id, task_id, report_ir) VALUES ($1, $2, $3)",
+    let inserted = conn.execute(
+        "INSERT INTO reports (report_id, task_id, report_ir) VALUES ($1, $2, $3)
+         ON CONFLICT (report_id) DO NOTHING",
         &[&report_id, &input.task_id, &input.report_ir],
     )?;
-    let row = conn.query_one(
-        "SELECT created_at::text FROM reports WHERE report_id = $1",
+    let row = conn.query_opt(
+        "SELECT report_id, task_id, report_ir, format_exports, created_at::text \
+         FROM reports WHERE report_id = $1",
         &[&report_id],
     )?;
-    Ok(StoredReport {
-        report_id,
-        task_id: input.task_id.clone(),
-        report_ir: input.report_ir.clone(),
-        format_exports: Value::Object(Default::default()),
-        created_at: row.get(0),
-    })
+    let Some(row) = row else {
+        return Err(IntelError::Invalid(format!(
+            "report insert returned no row: {report_id}"
+        )));
+    };
+    let report = row_to_report(&row);
+    if inserted == 0 && (report.task_id != input.task_id || report.report_ir != input.report_ir) {
+        return Err(IntelError::Invalid(format!(
+            "report_id already exists with different content: {report_id}"
+        )));
+    }
+    Ok(report)
 }
 
 /// 读单条报告（不存在返回 None）。

@@ -12,14 +12,14 @@
 //!   和契约测试）。
 
 use crate::contract::{
-    id_prefix_matches, validate_event_doc, validate_item_doc, validate_plan_doc, SCHEMA_VERSION,
+    SCHEMA_VERSION, id_prefix_matches, validate_event_doc, validate_item_doc, validate_plan_doc,
 };
-use database::rusqlite::OptionalExtension;
 use database::Pool;
+use database::rusqlite::OptionalExtension;
 use domain::time::now_iso;
 use domain::verification::{ErrorCategory, PlanStatus, ResultStatus};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -171,6 +171,10 @@ pub struct EvidenceRecord {
     /// payload 紧凑序列化 SHA256（64 hex；重复观察识别键）。
     pub content_hash: String,
     pub payload: Value,
+    /// 原样存储的紧凑 JSON 字节；不序列化到 CLI/API，供内容寻址 Artifact
+    /// 物化时复用，避免解析再序列化改变 SHA-256 输入。
+    #[serde(skip)]
+    pub payload_json: String,
     pub created_at: String,
 }
 
@@ -312,6 +316,11 @@ impl PlanStore {
     /// 在既有 Pool 上打开（迁移由调用方应用）。
     pub fn new(pool: Pool) -> Self {
         Self { pool }
+    }
+
+    /// 底层运营库连接池；执行适配器需与计划/Evidence 共用 ToolRun 所在库。
+    pub fn database_pool(&self) -> &Pool {
+        &self.pool
     }
 
     /// 新建验证计划（status=draft）。
@@ -984,9 +993,10 @@ impl PlanStore {
             evidence_type: evidence_type.to_owned(),
             content_hash,
             payload: payload.clone(),
+            payload_json: payload_json.clone(),
             created_at: now_iso(),
         };
-        let payload_store = record.payload.to_string();
+        let payload_store = record.payload_json.clone();
         self.pool
             .with_conn(|c| {
                 c.execute(
@@ -1045,8 +1055,11 @@ impl PlanStore {
                         trace_id: r.get(4)?,
                         evidence_type: r.get(5)?,
                         content_hash: r.get(6)?,
-                        payload: serde_json::from_str(&r.get::<_, String>(7)?)
-                            .unwrap_or(Value::Null),
+                        payload: {
+                            let payload_json = r.get::<_, String>(7)?;
+                            serde_json::from_str(&payload_json).unwrap_or(Value::Null)
+                        },
+                        payload_json: r.get(7)?,
                         created_at: r.get(8)?,
                     })
                 },
@@ -1114,6 +1127,7 @@ impl PlanStore {
                 evidence_type,
                 content_hash,
                 payload: serde_json::from_str(&payload_json).unwrap_or(Value::Null),
+                payload_json,
                 created_at,
             });
         }
@@ -1178,6 +1192,7 @@ impl PlanStore {
                 evidence_type,
                 content_hash,
                 payload: serde_json::from_str(&payload_json).unwrap_or(Value::Null),
+                payload_json,
                 created_at,
             });
         }
@@ -1210,8 +1225,11 @@ impl PlanStore {
                         trace_id: r.get(4)?,
                         evidence_type: r.get(5)?,
                         content_hash: r.get(6)?,
-                        payload: serde_json::from_str(&r.get::<_, String>(7)?)
-                            .unwrap_or(Value::Null),
+                        payload: {
+                            let payload_json = r.get::<_, String>(7)?;
+                            serde_json::from_str(&payload_json).unwrap_or(Value::Null)
+                        },
+                        payload_json: r.get(7)?,
                         created_at: r.get(8)?,
                     })
                 },

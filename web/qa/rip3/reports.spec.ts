@@ -17,12 +17,18 @@ interface ReportList {
   items?: Array<{ report_id: string; task_id: string; title?: string | null }>;
 }
 
+interface ReportEvaluation {
+  report_id: string;
+  evaluation_status: string;
+  assessment: {
+    overall_status: string;
+    dimensions: Record<string, { status: string; score?: number | null }>;
+  };
+}
+
 test.describe("research report ledger", () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(
-      (value) => localStorage.setItem("rip_auth_token", value),
-      token,
-    );
+    await page.addInitScript((value) => localStorage.setItem("rip_auth_token", value), token);
   });
 
   test("lists the reports the server actually holds", async ({ page, request }) => {
@@ -50,6 +56,16 @@ test.describe("research report ledger", () => {
     const payload = (await response.json()) as ReportList;
     const reportId = payload.items?.[0]?.report_id ?? "";
     expect(reportId).toMatch(/^rep-/);
+    const evaluationResponse = await request.get(
+      `${apiBase}/api/research/reports/${encodeURIComponent(reportId)}/evaluation`,
+      { headers: auth },
+    );
+    expect(evaluationResponse.status()).toBe(200);
+    const evaluation = (await evaluationResponse.json()) as ReportEvaluation;
+    expect(evaluation.report_id).toBe(reportId);
+    expect(evaluation.evaluation_status).toBe("INCOMPLETE");
+    expect(evaluation.assessment.dimensions.accuracy.status).toBe("INCOMPLETE");
+    expect(evaluation.assessment.dimensions.source_quality.score).toBeNull();
 
     await page.goto("/research/reports");
     // 未选中前不请求正文：台账页不该在打开时就拉一份兆级 IR。
@@ -65,7 +81,22 @@ test.describe("research report ledger", () => {
     const text = (await ir.textContent()) ?? "";
     expect(text.trim().startsWith("{")).toBe(true);
     expect(text.length).toBeGreaterThan(8);
+    const reportIr = JSON.parse(text) as {
+      properties?: { rip?: { evidence_refs?: Array<{ evidence_id: string }> } };
+    };
+    const evidenceRefs = reportIr.properties?.rip?.evidence_refs ?? [];
+    if (evidenceRefs.length > 0) {
+      await expect(page.getByTestId("report-evidence-references")).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: evidenceRefs[0].evidence_id, exact: true }),
+      ).toHaveAttribute(
+        "href",
+        `/research/evidence/${encodeURIComponent(evidenceRefs[0].evidence_id)}`,
+      );
+    }
     await expect(page.getByTestId("report-detail-meta")).toContainText("导出台账");
+    await expect(page.getByTestId("report-evaluation")).toBeVisible();
+    await expect(page.getByTestId("report-evaluation-status")).toContainText("INCOMPLETE");
   });
 
   test("filters by task and never fabricates rows", async ({ page }) => {

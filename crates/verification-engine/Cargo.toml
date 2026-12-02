@@ -18,6 +18,7 @@ database = { workspace = true }
 # P5-5 起执行派发链（单向依赖，反方向禁止）：submit D-TC-05 + 容器执行。
 tool-engine = { workspace = true }
 tool-registry = { workspace = true }
+report-engine = { path = "../report-engine" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 jsonschema = { version = "0.56", default-features = false }

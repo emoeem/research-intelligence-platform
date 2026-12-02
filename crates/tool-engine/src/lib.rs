@@ -16,6 +16,7 @@
 
 pub mod adapter;
 pub mod capability;
+pub mod derived_artifact;
 pub mod document_fetch;
 pub mod envelope;
 pub mod image_ledger;
@@ -29,7 +30,7 @@ use std::time::Instant;
 
 use database::{DbError, Pool};
 use domain::ToolRunStatus;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tool_registry::Registry;
 
 use crate::mock_runner::{MockRunner, Outcome};

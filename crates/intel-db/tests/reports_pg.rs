@@ -12,7 +12,7 @@
 //! 4. list_reports_by_task：同 task 多条台账可列（created_at 升序）。
 
 use intel_db::report_repo::{self, FormatExportEntry, StoreReportInput};
-use intel_db::{open_pool, run_migrations, PgConfig};
+use intel_db::{PgConfig, open_pool, run_migrations};
 
 fn skip_unless_pg() -> Option<intel_db::PgPool> {
     let dsn = std::env::var("RP_TEST_PG_DSN").ok()?;
@@ -33,15 +33,19 @@ fn skip_unless_pg() -> Option<intel_db::PgPool> {
     Some(pool)
 }
 
-/// 最小 Report IR v1 形状 fixture（repo 层只断言 JSON 对象面——词表由
-/// IR schema 单源承载，本层禁第二事实源）。
-fn fixture_ir(tag: &str) -> serde_json::Value {
-    serde_json::json!({
-        "schema": "report-ir-v1",
-        "title": format!("P6b 落库验收 {tag}"),
-        "findings": [],
-        "tag": tag
-    })
+/// Frozen-schema fixture: repository writes must validate the full IR contract.
+fn fixture_ir(tag: &str, task_id: &str) -> serde_json::Value {
+    let mut report: serde_json::Value = serde_json::from_str(include_str!(
+        "../../report-engine/tests/fixtures/main-report.json"
+    ))
+    .unwrap();
+    report["report_id"] = serde_json::json!(format!(
+        "rep-{}",
+        unique_task_id().trim_start_matches("task-p6b-")
+    ));
+    report["task_ref"]["task_id"] = serde_json::json!(task_id);
+    report["title"] = serde_json::json!(format!("P6b 落库验收 {tag}"));
+    report
 }
 
 fn unique_task_id() -> String {
@@ -68,7 +72,7 @@ fn v0008_reports_idempotent() {
 fn rep_prefix_roundtrip_ir_bytes() {
     let Some(pool) = skip_unless_pg() else { return };
     let task_id = unique_task_id();
-    let ir = fixture_ir("roundtrip");
+    let ir = fixture_ir("roundtrip", &task_id);
     let stored = report_repo::store_report(
         &pool,
         &StoreReportInput {
@@ -99,9 +103,11 @@ fn rep_prefix_roundtrip_ir_bytes() {
         "缺省台账为空对象",
     );
     // 不存在报告读面 = None。
-    assert!(report_repo::load_report(&pool, "rep-does-not-exist")
-        .unwrap()
-        .is_none());
+    assert!(
+        report_repo::load_report(&pool, "rep-does-not-exist")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -111,8 +117,8 @@ fn format_exports_additive_upsert() {
     let stored = report_repo::store_report(
         &pool,
         &StoreReportInput {
-            task_id,
-            report_ir: fixture_ir("exports"),
+            task_id: task_id.clone(),
+            report_ir: fixture_ir("exports", &task_id),
         },
     )
     .unwrap();
@@ -160,7 +166,7 @@ fn list_reports_by_task_asc() {
         &pool,
         &StoreReportInput {
             task_id: task_id.clone(),
-            report_ir: fixture_ir("list-1"),
+            report_ir: fixture_ir("list-1", &task_id),
         },
     )
     .unwrap();
@@ -168,7 +174,7 @@ fn list_reports_by_task_asc() {
         &pool,
         &StoreReportInput {
             task_id: task_id.clone(),
-            report_ir: fixture_ir("list-2"),
+            report_ir: fixture_ir("list-2", &task_id),
         },
     )
     .unwrap();

@@ -26,17 +26,17 @@
 //! RP_DB_PATH 指定 dev 库副本（缺省 memory 仅自检）；迁移由本 CLI 幂等应用
 //! （database::migrate，020 已在链）。
 
-use database::{migrate, DbPath, Pool, PoolConfig};
+use database::{DbPath, Pool, PoolConfig, migrate};
 use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
+use tool_engine::Engine;
 use tool_engine::adapter::egress_proxy::NetworkPlan;
 use tool_engine::adapter::podman_host::{PodmanHostAdapter, PodmanHostConfig};
-use tool_engine::Engine;
 use tool_registry::Registry;
-use verification_engine::evaluator::{evaluate, normalized_doc, OutcomeView};
+use verification_engine::evaluator::{OutcomeView, evaluate, normalized_doc};
 use verification_engine::fingerprint::{dedup_fingerprint, dedup_fingerprint_v2};
-use verification_engine::provider::{execute_nuclei, RtisPocProvider};
+use verification_engine::provider::{RtisPocProvider, execute_nuclei};
 use verification_engine::store::{NewItem, PlanStore};
 
 fn main() {
@@ -180,8 +180,8 @@ fn open_store() -> Result<PlanStore, String> {
     Ok(PlanStore::new(pool))
 }
 
-fn open_project_asset_store(
-) -> Result<verification_engine::project_assets::ProjectAssetStore, String> {
+fn open_project_asset_store()
+-> Result<verification_engine::project_assets::ProjectAssetStore, String> {
     let path = std::env::var("RP_DB_PATH").unwrap_or_default();
     let db_path = if path.trim().is_empty() {
         DbPath::Memory
@@ -201,15 +201,7 @@ fn open_project_asset_store(
     ))
 }
 
-fn engine_with_nuclei() -> Engine {
-    let pool = Pool::open(PoolConfig {
-        path: DbPath::Memory,
-        readonly: false,
-        max_connections: 1,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .expect("engine memory pool");
-    migrate(&pool, &repo_root().join("migrations")).expect("migrations");
+fn engine_with_nuclei(pool: Pool) -> Engine {
     let registry = Registry::open(pool.clone());
     let manifest: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(repo_root().join("manifests/tools/rip.security.nuclei.json"))
@@ -725,7 +717,7 @@ fn run() -> i32 {
                 .set_plan_status(&plan_id, "executing")
                 .map_err(|e| emit_error("execute_plan", &e.to_string()))
                 .ok();
-            let engine = engine_with_nuclei();
+            let engine = engine_with_nuclei(store.database_pool().clone());
             let adapter = PodmanHostAdapter::new(PodmanHostConfig {
                 workspace_root: ws_root.clone(),
                 ..PodmanHostConfig::default()
@@ -1295,7 +1287,7 @@ fn run() -> i32 {
         }
         "match" => {
             use verification_engine::matcher::{
-                run_match, KnowledgeChannel, MatchQuery, RtisPocChannel, UnifiedSearchChannel,
+                KnowledgeChannel, MatchQuery, RtisPocChannel, UnifiedSearchChannel, run_match,
             };
             let target = match args.required("target") {
                 Ok(v) => v,
@@ -1340,9 +1332,9 @@ fn run() -> i32 {
         }
         "plan-build" => {
             use verification_engine::matcher::{
-                run_match, KnowledgeChannel, MatchQuery, RtisPocChannel, UnifiedSearchChannel,
+                KnowledgeChannel, MatchQuery, RtisPocChannel, UnifiedSearchChannel, run_match,
             };
-            use verification_engine::planner::{draft_from_match, persist_draft, PlanBudget};
+            use verification_engine::planner::{PlanBudget, draft_from_match, persist_draft};
             let target = match args.required("target") {
                 Ok(v) => v,
                 Err(code) => return code,

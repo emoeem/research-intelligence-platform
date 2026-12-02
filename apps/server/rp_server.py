@@ -5542,7 +5542,11 @@ def handle_skill_tool_graph(_conn, params) -> dict:  # noqa: ARG001
     return payload
 
 
-def _rp_report_json(extra_args: list, failure_code: str = "report_read") -> dict:
+def _rp_report_json(
+    extra_args: list,
+    failure_code: str = "report_read",
+    timeout_s: int | None = None,
+) -> dict:
     """跑 rp-report 子进程并解包它的错误信封（本进程零直连 PG）。
 
     与 `_kc_cli` / `_run_graph_review_cli` 同一形状：DSN 注入、bin 存在性、
@@ -5559,10 +5563,12 @@ def _rp_report_json(extra_args: list, failure_code: str = "report_read") -> dict
         raise ApiError(503, "report_cli_unavailable", f"rp-report 未构建：{REPORT_BIN}")
     env = dict(os.environ)
     env["RP_PG_DSN"] = BATCH_REVIEW_DSN
+    env["RP_DB_PATH"] = DB_PATH
+    env["RP_EVIDENCE_ARTIFACTS_DIR"] = EVIDENCE_ARTIFACTS_ROOT
     try:
         proc = subprocess.run(
             [REPORT_BIN, *extra_args], capture_output=True, text=True,
-            timeout=REPORT_READ_TIMEOUT_S, cwd=REPO_ROOT, env=env,
+            timeout=timeout_s or REPORT_READ_TIMEOUT_S, cwd=REPO_ROOT, env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise ApiError(504, f"{failure_code}_timeout", f"rp-report 超时：{exc}") from exc
@@ -5593,6 +5599,12 @@ def _rp_report_json(extra_args: list, failure_code: str = "report_read") -> dict
             break
         if inner_code == "report_not_found":
             raise ApiError(404, "report_not_found", message)
+        if inner_code == "plan_not_found":
+            raise ApiError(404, "plan_not_found", message)
+        if inner_code == "plan_not_completed":
+            raise ApiError(409, "plan_not_completed", message)
+        if inner_code == "bad_plan_id":
+            raise ApiError(400, "bad_plan_id", message)
         raise ApiError(422, inner_code or f"{failure_code}_failed", message)
     try:
         payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
@@ -5657,6 +5669,41 @@ def handle_research_report_detail(report_id: str) -> dict:
     return payload
 
 
+def handle_research_report_evaluation(report_id: str) -> dict:
+    """GET /api/research/reports/<rep-id>/evaluation: completeness, not a quality PASS."""
+    if not REPORT_ID_RE.fullmatch(report_id):
+        raise ApiError(400, "bad_report_id", "report_id 必须以 rep- 开头且只含合法字符")
+    payload = _rp_report_json(
+        ["evaluate", "--report", report_id],
+        "report_evaluate",
+    )
+    assessment = payload.get("assessment")
+    dimensions = assessment.get("dimensions") if isinstance(assessment, dict) else None
+    valid_dimensions = (
+        isinstance(dimensions, dict)
+        and all(
+            isinstance(dimension, dict) and isinstance(dimension.get("status"), str)
+            for dimension in dimensions.values()
+        )
+    )
+    if (
+        payload.get("report_id") != report_id
+        or not isinstance(assessment, dict)
+        or assessment.get("report_id") != report_id
+        or assessment.get("overall_status") != "INCOMPLETE"
+        or payload.get("evaluation_status") != assessment.get("overall_status")
+        or not valid_dimensions
+    ):
+        raise ApiError(
+            502,
+            "report_evaluation_bad_result",
+            "rp-report did not return a valid, fail-closed report assessment",
+        )
+    payload["available"] = True
+    payload["source_system"] = "rp-report"
+    return payload
+
+
 def handle_research_report_tasks(_conn, params) -> dict:  # noqa: ARG001
     """GET /api/research/report-tasks：研究任务台账（report_count / latest_report_id）。"""
     limit_raw = (params.get("limit") or [""])[0].strip()
@@ -5670,6 +5717,28 @@ def handle_research_report_tasks(_conn, params) -> dict:  # noqa: ARG001
     else:
         limit = 50
     payload = _rp_report_json(["tasks", "--limit", str(limit)], "report_task_list")
+    payload["available"] = True
+    payload["source_system"] = "rp-report"
+    return payload
+
+
+def handle_research_plan_report(plan_id: str) -> dict:
+    """Generate and persist a Report IR v1 projection of a completed P5 plan."""
+    if not _PLAN_ID_RE.fullmatch(plan_id):
+        raise ApiError(400, "bad_plan_id", "plan_id 格式无效")
+    payload = _rp_report_json(
+        ["generate", "--plan", plan_id],
+        "report_generate",
+        timeout_s=max(REPORT_READ_TIMEOUT_S, 120),
+    )
+    if payload.get("plan_id") != plan_id or not REPORT_ID_RE.fullmatch(
+        str(payload.get("report_id") or "")
+    ):
+        raise ApiError(
+            502,
+            "report_generate_bad_result",
+            "rp-report did not return the requested plan and a valid report_id",
+        )
     payload["available"] = True
     payload["source_system"] = "rp-report"
     return payload
@@ -9107,12 +9176,16 @@ class RpHandler(BaseHTTPRequestHandler):
                     if plan_id and "/" not in plan_id:
                         self.send_json(handle_research_plan_detail(plan_id))
                         return
-                # P6 研究报告动态路径：/api/research/reports/<rep-id>（含 report_ir）。
+                # P6 研究报告评估路径必须先于详情路径，以免把 /evaluation 当 report_id。
                 if parsed.path.startswith("/api/research/reports/"):
-                    report_id = unquote(
-                        parsed.path[len("/api/research/reports/"):]
-                    ).strip("/")
-                    if report_id and "/" not in report_id:
+                    suffix = unquote(parsed.path[len("/api/research/reports/"):]).strip("/")
+                    if suffix.endswith("/evaluation"):
+                        report_id = suffix.removesuffix("/evaluation")
+                        if report_id and "/" not in report_id:
+                            self.send_json(handle_research_report_evaluation(report_id))
+                            return
+                    elif suffix and "/" not in suffix:
+                        report_id = suffix
                         self.send_json(handle_research_report_detail(report_id))
                         return
                 if parsed.path.startswith("/api/research/items/"):
@@ -9385,6 +9458,8 @@ class RpHandler(BaseHTTPRequestHandler):
           rp-workflow 子进程走 workflow-engine 控制面与执行器；
         - /api/workflows（P8-4）：put 画布保存（definition-v1 经 rp-workflow
           put 子进程落库，版本存储侧递增）；
+        - /api/research/plans/<plan_id>/report：completed P5 plan 经 rp-report
+          生成经校验的 Report IR v1 并落库；
         - /api/tool-runs（P6）：仅 T0 + network:none + no-secrets 本地工具，
           经 rp-tool → rp-mcp → Tool Engine 派发，运行记录只写独立 ToolRun DB。
         其余路径保持只读 405。写端点强制 Bearer（鉴权关闭时明确拒绝写），
@@ -9726,6 +9801,17 @@ class RpHandler(BaseHTTPRequestHandler):
                                    "验证计划执行端点要求启用鉴权（配置 RP_AUTH_TOKEN 或令牌文件）")
                 body = self._read_json_body(65536)
                 self.send_json(research_plan_execute(unquote(parts[3]), body))
+                return
+            if len(parts) == 5 and parts[0] == "api" and parts[1] == "research" \
+                    and parts[2] == "plans" and parts[4] == "report":
+                self.require_auth()
+                if not AUTH_ENABLED:
+                    raise ApiError(
+                        403,
+                        "auth_required_for_write",
+                        "报告生成端点要求启用鉴权（配置 RP_AUTH_TOKEN 或令牌文件）",
+                    )
+                self.send_json(handle_research_plan_report(unquote(parts[3])))
                 return
             if not parsed.path.startswith("/api/plugins/"):
                 raise ApiError(405, "readonly", "只读工作台：该路径不提供写端点")

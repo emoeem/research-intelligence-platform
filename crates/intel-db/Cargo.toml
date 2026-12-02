@@ -32,6 +32,8 @@ report-engine = { path = "../report-engine" }
 # 依赖方向单向：research-engine 只依赖 domain/serde/jsonschema/sha2，不依赖
 # 任何存储 crate，故 intel-db → research-engine 不构成回路（Cargo 已验）。
 research-engine = { path = "../research-engine" }
+# The report CLI composes P5 plan/Evidence records with the frozen Report IR.
+verification-engine = { path = "../verification-engine" }
 
 [[bin]]
 name = "rp-kc"

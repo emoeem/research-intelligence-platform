@@ -1591,6 +1591,7 @@ dependencies = [
  "sha2 0.10.9",
  "tool-engine",
  "tool-registry",
+ "verification-engine",
 ]
 
 [[package]]
@@ -4216,6 +4217,7 @@ dependencies = [
  "database",
  "domain",
  "jsonschema",
+ "report-engine",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -12,6 +12,7 @@
  *     `rtis://` 引用、不重算结论、不给任何「已验证」徽章。 */
 
 import { useState } from "react";
+import { Link } from "react-router";
 import { useApi } from "../../lib/hooks";
 import { EmptyPanel, ErrorPanel, PageHeader, SkeletonPanel } from "../../components/ui";
 import { translateUi } from "../../i18n";
@@ -47,7 +48,68 @@ export interface ResearchReportDetail {
   task_id: string;
   created_at: string;
   format_exports?: Record<string, unknown>;
-  report_ir?: Record<string, unknown>;
+  report_ir?: {
+    [key: string]: unknown;
+    properties?: {
+      rip?: {
+        evidence_refs?: unknown;
+      };
+    };
+  };
+}
+
+export interface ReportEvidenceReference {
+  evidence_id: string;
+  artifact_id: string;
+  tool_run_id: string;
+  trace_id: string;
+  uri: string;
+  content_hash: string;
+  evidence_type: string;
+  item_id: string;
+}
+
+export interface ReportAssessmentDimension {
+  status: string;
+  score?: number | null;
+  reason?: string;
+  validation_error?: string | null;
+  missing_inputs?: string[];
+}
+
+export interface ResearchReportEvaluation {
+  available?: boolean;
+  report_id: string;
+  evaluation_status: string;
+  assessment: {
+    overall_status: string;
+    dimensions: Record<string, ReportAssessmentDimension>;
+    policy?: {
+      ai_only_accuracy_can_pass?: boolean;
+      citation_presence_is_not_entailment?: boolean;
+      missing_inputs_remain_unassessed?: boolean;
+    };
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isReportEvidenceReference(value: unknown): value is ReportEvidenceReference {
+  return (
+    isRecord(value) &&
+    [
+      "evidence_id",
+      "artifact_id",
+      "tool_run_id",
+      "trace_id",
+      "uri",
+      "content_hash",
+      "evidence_type",
+      "item_id",
+    ].every((key) => typeof value[key] === "string")
+  );
 }
 
 export interface ResearchReportTaskRow {
@@ -81,9 +143,16 @@ export function ResearchReportsPage() {
   const detail = useApi<ResearchReportDetail>(
     selected === "" ? null : `/api/research/reports/${encodeURIComponent(selected)}`,
   );
+  const evaluation = useApi<ResearchReportEvaluation>(
+    selected === "" ? null : `/api/research/reports/${encodeURIComponent(selected)}/evaluation`,
+  );
 
   const rows = list.data?.items ?? [];
   const taskRows = tasks.data?.items ?? [];
+  const rawEvidenceRefs = detail.data?.report_ir?.properties?.rip?.evidence_refs;
+  const evidenceRefs = Array.isArray(rawEvidenceRefs)
+    ? rawEvidenceRefs.filter(isReportEvidenceReference)
+    : [];
 
   return (
     <div>
@@ -151,9 +220,7 @@ export function ResearchReportsPage() {
                   <td className="px-3 py-2 font-mono text-xs">{row.task_id}</td>
                   <td className="px-3 py-2">{row.title ?? "—"}</td>
                   <td className="px-3 py-2">{row.finding_count ?? "—"}</td>
-                  <td className="px-3 py-2 text-xs text-muted">
-                    {formatDateTime(row.created_at)}
-                  </td>
+                  <td className="px-3 py-2 text-xs text-muted">{formatDateTime(row.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -183,6 +250,34 @@ export function ResearchReportsPage() {
                   } 项`,
                 )}
               </p>
+              {evidenceRefs.length > 0 ? (
+                <section className="mb-3" data-testid="report-evidence-references">
+                  <h3 className="mb-2 text-xs font-semibold text-body">
+                    {translateUi("证据引用")}
+                  </h3>
+                  <ul className="space-y-2">
+                    {evidenceRefs.map((reference) => (
+                      <li
+                        key={reference.evidence_id}
+                        className="rounded-surface border border-line p-2 text-xs"
+                      >
+                        <Link
+                          className="font-mono text-primary underline"
+                          to={`/research/evidence/${encodeURIComponent(reference.evidence_id)}`}
+                        >
+                          {reference.evidence_id}
+                        </Link>
+                        <span className="ml-2 text-muted">
+                          {reference.evidence_type} · {reference.item_id}
+                        </span>
+                        <div className="mt-1 break-all font-mono text-muted">
+                          SHA256 {reference.content_hash}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
               <pre
                 className="max-h-[32rem] overflow-auto rounded-surface border border-line bg-canvas p-3 text-xs"
                 data-testid="report-detail-ir"
@@ -194,10 +289,69 @@ export function ResearchReportsPage() {
         </section>
       ) : null}
 
+      {selected !== "" ? (
+        <section
+          className="mb-6 rounded-surface border border-line p-4"
+          data-testid="report-evaluation"
+        >
+          <h2 className="mb-2 text-sm font-semibold text-body">
+            {translateUi("报告完整性评估")}
+            <span className="ml-2 text-xs text-muted" data-testid="report-evaluation-status">
+              {evaluation.data?.evaluation_status ?? "—"}
+            </span>
+          </h2>
+          <p className="mb-3 text-xs text-muted">
+            {translateUi(
+              "自动检查结构与已具备的输入；Accuracy、Source Quality 与 Reproducibility 缺少权威输入时保持 INCOMPLETE，不代表报告质量通过。",
+            )}
+          </p>
+          {evaluation.loading ? (
+            <SkeletonPanel lines={4} />
+          ) : evaluation.error !== null ? (
+            <ErrorPanel error={evaluation.error} onRetry={evaluation.retry} />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {Object.entries(evaluation.data?.assessment.dimensions ?? {}).map(
+                ([name, dimension]) => (
+                  <article
+                    key={name}
+                    className="rounded-surface border border-line p-3"
+                    data-testid={`report-evaluation-${name}`}
+                  >
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="font-medium">{name}</span>
+                      <span className="font-mono text-xs">{dimension.status}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {dimension.score == null
+                        ? translateUi("未评分")
+                        : translateUi(`分数 ${dimension.score}`)}
+                    </p>
+                    {dimension.reason ? (
+                      <p className="mt-2 text-xs text-muted">{dimension.reason}</p>
+                    ) : null}
+                    {dimension.validation_error ? (
+                      <p className="mt-2 break-all text-xs text-error">
+                        {dimension.validation_error}
+                      </p>
+                    ) : null}
+                    {dimension.missing_inputs?.length ? (
+                      <ul className="mt-2 list-inside list-disc text-xs text-muted">
+                        {dimension.missing_inputs.map((input) => (
+                          <li key={input}>{input}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </article>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+      ) : null}
+
       <section data-testid="report-tasks">
-        <h2 className="mb-2 text-sm font-semibold text-body">
-          {translateUi("研究任务台账")}
-        </h2>
+        <h2 className="mb-2 text-sm font-semibold text-body">{translateUi("研究任务台账")}</h2>
         {tasks.loading ? (
           <SkeletonPanel lines={4} />
         ) : tasks.error !== null ? (
@@ -222,9 +376,7 @@ export function ResearchReportsPage() {
                     <td className="px-3 py-2 font-mono text-xs">{row.task_id}</td>
                     <td className="px-3 py-2 font-mono text-xs">{row.workspace_id}</td>
                     <td className="px-3 py-2">{row.report_count}</td>
-                    <td className="px-3 py-2 font-mono text-xs">
-                      {row.latest_report_id ?? "—"}
-                    </td>
+                    <td className="px-3 py-2 font-mono text-xs">{row.latest_report_id ?? "—"}</td>
                     <td className="px-3 py-2 text-xs text-muted">
                       {formatDateTime(row.last_seen_at)}
                     </td>

@@ -1,6 +1,17 @@
 # SESSION HANDOFF：跨会话交接文档（RIP 主线）
 
-更新：2026-12-01　用途：新会话接续执行的唯一状态源。配合自动加载的记忆索引（MEMORY.md）使用。
+更新：2026-12-02　用途：新会话接续执行的唯一状态源。配合自动加载的记忆索引（MEMORY.md）使用。
+
+## 2026-12-02 P6 报告生成与评估接线（本轮）
+
+- `rp-report generate --plan <vp-id>` 已接通已完成 P5 计划 → SQLite ToolRun/Evidence → 原始字节 Artifact → Report IR v1 → PostgreSQL reports/task ledger。重复生成使用内容身份保持幂等；P5 观察只进入 coverage/appendix，不生成 Finding。
+- `rp-verify execute-plan` 的 Tool Engine 现在与 PlanStore 共用同一操作库，报告桥接可核对实际 ToolRun/Trace；Artifact 注册前校验终态、Trace 和精确 payload SHA-256。
+- 新增 `rp-report evaluate --report <rep-id>` 和 `GET /api/research/reports/<rep-id>/evaluation`；UI 显示 Report IR Schema 完整性及评估缺项，并为报告 Evidence 引用提供 Evidence 详情链接。列表仍不拉报告正文。
+- Accuracy 仍需独立 Ground Truth，Source Quality 仍需版本化且校准的来源评分，Reproducibility 仍需完整 manifest/replay；评估不会产出伪分或 PASS。当前生成器是确定性 P5 投影，**不是 Agent/Workflow 的 AI 综合报告**，该缺口仍待实现。
+- 新增 PostgreSQL CI 集成用例验证生成、精确 Artifact 字节、重复幂等、报告读取与 INCOMPLETE 评估。此环境未设置 `RP_TEST_PG_DSN`，本地该用例仅编译后跳过 PG 执行；必须以 CI 的 disposable PostgreSQL 结果作为真实数据库验收证据。
+- 最终本地验证：`cargo test --offline --workspace` 与 `cargo clippy --offline --workspace --all-targets -- -D warnings` 全通过；Python server 213 tests、报告 API 19/19、Web typecheck + Vitest 162/162 + production build 全通过；修改的 Rust 文件定向 rustfmt 检查通过。`cargo fmt --all -- --check` 仍因仓库内多处既有格式漂移失败，没有全仓格式化以免产生无关 diff。
+- 浏览器报告 E2E 本地未运行：`RIP_TEST_WEB_BASE`、`RIP_TEST_API_BASE`、`RIP_TEST_TOKEN` 未配置，默认 web 端口 15173 也没有服务。CI 仓库约定浏览器视觉门禁留在本地受控环境；PostgreSQL 报告集成已加入 CI disposable PG job，本地未设置 `RP_TEST_PG_DSN`，尚需以推送后的 CI 结果验收。
+- 当前工作树待提交/推送；按用户此前授权推送后检查 CI，若有失败再修复并复验。
 
 ## 2026-12-01 最新执行批次（优先于下方较早的同日记录）
 

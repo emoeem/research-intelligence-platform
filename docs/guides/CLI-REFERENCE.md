@@ -136,6 +136,14 @@
 - exit 语义：SUCCEEDED=0，FAILED=1，用法/契约违规=2，内部不变量违规=3。
 - 能力词表：research.planner / research.source-discovery / research.evidence-extraction / research.verification / research.synthesis / research.citation / research.evaluator（P7-6 mock 纯函数实现，真实接线归后续批次）。
 
+### 3.9.1 rp-report（P5 计划报告与质量完整性）
+
+- `list` / `show` / `tasks` 读取 PostgreSQL 报告台账；列表不加载完整 `report_ir`。
+- `generate --plan <vp-id>` 将已完成 P5 计划与 Evidence 投影为 Report IR v1，登记 Tool Engine Artifact，再将报告和任务关联持久化。要求显式配置 `RP_DB_PATH` 与 `RP_PG_DSN`；失败不猜测默认数据库。
+- 生成是确定性计划观察投影：不重跑 Provider、不生成或伪造漏洞 Finding，RTIS 仍是 Finding 事实来源。Evidence 正文仅在生成时从 P5 数据库读取并以原始字节登记；网页提供到 Evidence 详情的引用入口。
+- `evaluate --report <rep-id>` 自动校验 Report IR Schema，并输出 Accuracy、Source Quality、Reproducibility 的输入缺口。它不产生质量分数；无独立 Ground Truth 和经校准来源评估时 verdict 必须为 `INCOMPLETE`。
+- HTTP：`GET /api/research/reports`、`GET /api/research/reports/<rep-id>`、`GET /api/research/reports/<rep-id>/evaluation`、`GET /api/research/report-tasks`；完成计划报告入口为 `POST /api/research/plans/<vp-id>/report`。
+
 ### 3.10 rp-knowledge-fetch（知识文档抓取）
 
 - 必填 `--db` 与 `--url`；egress 约束经 `--allow-domain` / `--allow-port`（缺省收紧），`--max-bytes` / `--max-redirects` 上限；`--no-require-approved` 显式豁免已核准来源校验。

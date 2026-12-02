@@ -77,3 +77,20 @@ The three missing dimensions now have separate acceptance reports under
 No synthetic score or PASS was added. The current evaluator remains
 `INCOMPLETE` until these data contracts and independent assessment records
 are implemented and populated.
+
+## 2026-12-02 report-generation integration
+
+The P5 completed-plan reporting path now projects plan observations into the
+frozen Report IR v1, registers each exact-byte Evidence snapshot as a Tool
+Engine Artifact, stores the report idempotently, and links it to the research
+task. A report-specific evaluation endpoint validates the stored IR and
+surfaces the missing Accuracy, Source Quality, and Reproducibility inputs; it
+does not reuse citation presence as a correctness score.
+
+This closes the plan-to-stored-report projection and completeness read path,
+not the AI synthesis gap: the generated report is deterministic, contains no
+Findings, and does not invoke an LLM. A full Agent/Workflow-produced report,
+claim-level assessments, calibrated Source Quality, and a production-like
+PostgreSQL end-to-end run remain open. The integration test is wired to the
+disposable PostgreSQL service in CI; a local run without `RP_TEST_PG_DSN`
+skips the database portion.

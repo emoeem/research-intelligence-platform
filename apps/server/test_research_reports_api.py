@@ -183,6 +183,61 @@ class ReportDetailRouteTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "pg_dsn_missing")
 
 
+class ReportEvaluationRouteTests(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = patch.object(rp_server, "BATCH_REVIEW_DSN", "postgres://x/y")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        bin_patcher = patch.object(rp_server.os.path, "isfile", return_value=True)
+        bin_patcher.start()
+        self.addCleanup(bin_patcher.stop)
+
+    def test_evaluation_forwards_report_and_keeps_incomplete_status(self) -> None:
+        expected = {
+            "ok": True,
+            "command": "evaluate",
+            "report_id": "rep-example",
+            "evaluation_status": "INCOMPLETE",
+            "assessment": {
+                "report_id": "rep-example",
+                "overall_status": "INCOMPLETE",
+                "dimensions": {
+                    "accuracy": {"status": "INCOMPLETE", "score": None},
+                    "source_quality": {"status": "INCOMPLETE", "score": None},
+                },
+            },
+        }
+        with patch.object(rp_server, "_rp_report_json", return_value=expected) as invoke:
+            out = rp_server.handle_research_report_evaluation("rep-example")
+        self.assertEqual(out["evaluation_status"], "INCOMPLETE")
+        self.assertTrue(out["available"])
+        self.assertEqual(out["assessment"], expected["assessment"])
+        invoke.assert_called_once_with(["evaluate", "--report", "rep-example"], "report_evaluate")
+
+    def test_invalid_report_id_is_rejected_before_cli(self) -> None:
+        with patch.object(rp_server, "_rp_report_json") as invoke:
+            with self.assertRaises(rp_server.ApiError) as raised:
+                rp_server.handle_research_report_evaluation("rep-../bad")
+        self.assertEqual(raised.exception.status, 400)
+        self.assertEqual(raised.exception.code, "bad_report_id")
+        invoke.assert_not_called()
+
+    def test_evaluation_cannot_return_a_success_shaped_pass(self) -> None:
+        result = {
+            "report_id": "rep-example",
+            "evaluation_status": "PASS",
+            "assessment": {
+                "report_id": "rep-example",
+                "overall_status": "PASS",
+            },
+        }
+        with patch.object(rp_server, "_rp_report_json", return_value=result):
+            with self.assertRaises(rp_server.ApiError) as raised:
+                rp_server.handle_research_report_evaluation("rep-example")
+        self.assertEqual(raised.exception.status, 502)
+        self.assertEqual(raised.exception.code, "report_evaluation_bad_result")
+
+
 class ReportTaskRouteTests(unittest.TestCase):
     def setUp(self) -> None:
         patcher = patch.object(rp_server, "BATCH_REVIEW_DSN", "postgres://x/y")
@@ -209,15 +264,55 @@ class ReportTaskRouteTests(unittest.TestCase):
         runner.assert_not_called()
 
 
+class ReportGenerationRouteTests(unittest.TestCase):
+    def test_completed_plan_generation_forwards_plan_and_returns_report(self) -> None:
+        expected = {
+            "report_id": "rep-" + "a" * 40,
+            "task_id": "task-abc",
+            "plan_id": "vp-plan-1",
+            "evaluation_status": "INCOMPLETE",
+        }
+        with patch.object(rp_server, "_rp_report_json", return_value=expected) as invoke:
+            out = rp_server.handle_research_plan_report("vp-plan-1")
+        self.assertEqual(out["report_id"], expected["report_id"])
+        self.assertEqual(out["evaluation_status"], "INCOMPLETE")
+        invoke.assert_called_once()
+        self.assertEqual(invoke.call_args.args[0], ["generate", "--plan", "vp-plan-1"])
+        self.assertEqual(invoke.call_args.args[1], "report_generate")
+
+    def test_invalid_plan_id_is_rejected_before_cli(self) -> None:
+        with patch.object(rp_server, "_rp_report_json") as invoke:
+            with self.assertRaises(rp_server.ApiError) as raised:
+                rp_server.handle_research_plan_report("vp-../bad")
+        self.assertEqual(raised.exception.status, 400)
+        self.assertEqual(raised.exception.code, "bad_plan_id")
+        invoke.assert_not_called()
+
+    def test_incomplete_plan_is_conflict_not_generic_backend_failure(self) -> None:
+        with patch.object(
+            rp_server,
+            "_rp_report_json",
+            side_effect=rp_server.ApiError(409, "plan_not_completed", "plan is ready"),
+        ):
+            with self.assertRaises(rp_server.ApiError) as raised:
+                rp_server.handle_research_plan_report("vp-plan-1")
+        self.assertEqual(raised.exception.status, 409)
+        self.assertEqual(raised.exception.code, "plan_not_completed")
+
+
 class ReportRouteRegistrationTests(unittest.TestCase):
-    def test_routes_are_registered_and_read_only(self) -> None:
+    def test_read_routes_and_authenticated_generation_route_are_registered(self) -> None:
         self.assertIn("/api/research/reports", rp_server.API_ROUTES)
         self.assertIn("/api/research/report-tasks", rp_server.API_ROUTES)
         source = (SERVER_DIR / "rp_server.py").read_text(encoding="utf-8")
         post = source[source.index("    def do_POST(self)"):]
         self.assertNotIn("/api/research/reports", post)
+        self.assertIn('parts[4] == "report"', post)
         # 动态详情分支必须存在，否则 /api/research/reports/<id> 会 404。
         self.assertIn('parsed.path.startswith("/api/research/reports/")', source)
+        evaluation_route = source.index("handle_research_report_evaluation(report_id)")
+        detail_route = source.index("handle_research_report_detail(report_id)")
+        self.assertLess(evaluation_route, detail_route)
 
     def test_unconfigured_dsn_is_503(self) -> None:
         with patch.object(rp_server, "BATCH_REVIEW_DSN", ""):

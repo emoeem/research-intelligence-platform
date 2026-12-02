@@ -77,6 +77,12 @@ jobs:
       - name: Research manifest and pins PostgreSQL integration tests
         run: cargo test --offline -p intel-db --test run_manifest -- --test-threads=1
 
+      - name: P5 plan-to-report PostgreSQL integration test
+        run: cargo test --offline -p intel-db --test report_generation_e2e -- --test-threads=1
+
+      - name: Report repository PostgreSQL integration tests
+        run: cargo test --offline -p intel-db --test reports_pg -- --test-threads=1
+
       - name: PostgreSQL source monitor smoke
         run: python3 scripts/tests/phase7_source_monitor_pg_smoke.py
 
