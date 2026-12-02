@@ -10,8 +10,8 @@
 - Accuracy 仍需独立 Ground Truth，Source Quality 仍需版本化且校准的来源评分，Reproducibility 仍需完整 manifest/replay；评估不会产出伪分或 PASS。当前生成器是确定性 P5 投影，**不是 Agent/Workflow 的 AI 综合报告**，该缺口仍待实现。
 - 新增 PostgreSQL CI 集成用例验证生成、精确 Artifact 字节、重复幂等、报告读取与 INCOMPLETE 评估。此环境未设置 `RP_TEST_PG_DSN`，本地该用例仅编译后跳过 PG 执行；必须以 CI 的 disposable PostgreSQL 结果作为真实数据库验收证据。
 - 最终本地验证：`cargo test --offline --workspace` 与 `cargo clippy --offline --workspace --all-targets -- -D warnings` 全通过；Python server 213 tests、报告 API 19/19、Web typecheck + Vitest 162/162 + production build 全通过；修改的 Rust 文件定向 rustfmt 检查通过。`cargo fmt --all -- --check` 仍因仓库内多处既有格式漂移失败，没有全仓格式化以免产生无关 diff。
-- 浏览器报告 E2E 本地未运行：`RIP_TEST_WEB_BASE`、`RIP_TEST_API_BASE`、`RIP_TEST_TOKEN` 未配置，默认 web 端口 15173 也没有服务。CI 仓库约定浏览器视觉门禁留在本地受控环境；PostgreSQL 报告集成已加入 CI disposable PG job，本地未设置 `RP_TEST_PG_DSN`，尚需以推送后的 CI 结果验收。
-- 当前工作树待提交/推送；按用户此前授权推送后检查 CI，若有失败再修复并复验。
+- 真实服务 `qa/rip3/reports.spec.ts` 本地未运行：`RIP_TEST_WEB_BASE`、`RIP_TEST_API_BASE`、`RIP_TEST_TOKEN` 未配置且默认端口 15173 无服务。另新增 `qa/visual/research-reports.spec.ts`，以 API route mock 在离线浏览器门禁验证列表不预取正文、选中后正文/评估加载、Evidence 链接及 `INCOMPLETE` 状态；本地 Playwright 1/1 通过，已纳入 CI 的 Browser visual and accessibility gate。
+- 首次推送提交 `d5449d83` 的 GitHub CI run `46794879404` 全部 job 通过，包括 Rust workspace、PostgreSQL plan-to-report 与 reports repository 测试、Python/Web、Browser visual and accessibility、security 与 parity。此环境本地没有 `RP_TEST_PG_DSN`，真实 PG 执行由该 disposable PostgreSQL job 验收。
 
 ## 2026-12-01 最新执行批次（优先于下方较早的同日记录）
 
