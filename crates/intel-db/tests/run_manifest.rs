@@ -854,6 +854,12 @@ fn knowledge_snapshot_digest_is_derived_and_stable() {
     )
     .unwrap();
     tx.execute(
+        "INSERT INTO knowledge_entity_refs (entity_ref_id, entity_type, canonical_key)
+         VALUES ($1,'knowledge_card',$1), ($2,'knowledge_card',$2)",
+        &[&format!("kc-pin-src-{tag}"), &format!("kc-pin-dst-{tag}")],
+    )
+    .unwrap();
+    tx.execute(
         "INSERT INTO knowledge_relations
          (relation_id, src_id, dst_id, relation_type, relation_source, review_status)
          VALUES ($1,$2,$3,'RELATED_TO','run_pins_test','CANDIDATE')",

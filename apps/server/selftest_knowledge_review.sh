@@ -89,6 +89,19 @@ conn.execute(
         meta_json, None, "2026-11-26T00:00:00Z", "2026-11-26T00:00:00Z", 0,
     ),
 )
+conn.execute(
+    """INSERT INTO knowledge_source_rights (
+        plugin_id, plugin_version, source_url, source_commit, rights_status,
+        license_identifier, license_evidence_url, license_evidence_sha256,
+        storage_scope, reviewer, reason, reviewed_at
+    ) VALUES (?, ?, ?, ?, 'APPROVED', 'MIT', ?, ?, 'full_text', 'ci-smoke',
+              'Synthetic fixture only', '2026-11-26T00:00:00Z')""",
+    (
+        "test-plugin", "0.0.1", "https://example.invalid/nuclei-templates",
+        "synthetic-fixture", "https://example.invalid/license",
+        hashlib.sha256(b"synthetic test license evidence").hexdigest(),
+    ),
+)
 conn.commit()
 conn.close()
 PY
