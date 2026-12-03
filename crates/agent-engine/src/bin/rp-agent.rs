@@ -36,6 +36,7 @@ use agent_engine::store::AgentStore;
 use agent_engine::tool_link::{PythonWorkerDriver, ToolLink};
 use agent_engine::LoopConfig;
 use context_broker::{
+    resolve_rt_bin,
     ArtifactSource, Broker, BrokerCache, CuratedKnowledgeSource, IntentConfig, ManifestStore,
     PluginSource, RegistrySource, RtisSource, RulepackSource,
 };
@@ -312,12 +313,15 @@ fn build_broker_link(flags: &Flags, pool: &Pool) -> BrokerLink {
             knowledge_db.display()
         );
     }
-    // RTIS 通过只读 Python Adapter 查询 integrations/rtis/knowledge.db；
-    // 不把 15k ingest archive 伪装成 SearchIndex 文档，也不执行 POC 内容。
+    // RTIS 通过只读 Adapter（`rt` 二进制，2026-12-03 起由 Python 移植）查询
+    // integrations/rtis/knowledge.db；不把 15k ingest archive 伪装成
+    // SearchIndex 文档，也不执行 POC 内容。
     let rtis_dir = std::env::var_os("RIP_RTIS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("integrations/rtis"));
-    if rtis_dir.join("rt.py").is_file() {
+    // 二进制可能不在 kit 目录里（部署机放 kit/rt，开发机在 target/），
+    // 所以用同一个解析器判断「能不能用」，别只看 kit 目录。
+    if resolve_rt_bin(&rtis_dir).is_some() {
         sources.push(Box::new(RtisSource::new(rtis_dir)));
     } else {
         eprintln!(

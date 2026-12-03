@@ -1,0 +1,14 @@
+[package]
+name = "rtis-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "RTIS 知识层检索：jieba 分词 + SQLite FTS5 bm25 相关性，取代 rtis-bridge.js 的手写打分与 rt.py 的 LIKE 扫表"
+
+[dependencies]
+jieba-rs = "=0.7.4"
+regex = "=1.13.1"
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

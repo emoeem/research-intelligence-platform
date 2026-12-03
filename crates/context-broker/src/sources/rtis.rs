@@ -1,9 +1,10 @@
 //! rtis 只读源（子进程 Adapter；设计稿 §4.3 候选第二类红队面 + §12 复用
 //! 对照 + 工具盘点:161 Adapter 纪律）。
 //!
-//! 红线：RTIS 本体零改动，只经 `python3 -I rt.py`（cwd = kit 目录）只读
-//! 调用：`poc search --q <kw> --limit N --json`（机器可读输出）与
-//! `poc get --id N --json`（L3 展开）。超时与失败语义按设计稿 §13.6 对齐
+//! 红线：RTIS 本体零改动，只经 `rt` 二进制（crates/rtis-kit，`RT_HOME` = kit 目录）
+//! 只读调用：`poc search --q <kw> --limit N --json`（机器可读输出）与
+//! `poc get --id N --json`（L3 展开）。2026-12-03 之前这里是 `python3 -I rt.py`，
+//! 参数口径逐字不变，只换载体。超时与失败语义按设计稿 §13.6 对齐
 //! eri_adapter.py 先例：单次超时默认 5s、失败（超时/非零退出/坏 JSON）单次
 //! 重试（每路最多 2 次尝试），两次失败即为「不可用」态，candidates 返回
 //! 空集（设计稿 §9.2 第 4 条空结果合法，理由经 [`RtisStatus::Unavailable`]
@@ -13,7 +14,7 @@ use crate::error::ContextBrokerError;
 use crate::source::{Candidate, Content, ContextSource};
 use crate::{ContentRef, ContextItemKind, ContextLayer, IntentQuery};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -40,6 +41,36 @@ pub enum RtisStatus {
 pub struct RtisSource {
     kit_dir: PathBuf,
     timeout: Duration,
+}
+
+/// 解析 `rt` 二进制：`RTIS_RT_BIN` → `kit_dir/rt`（就地部署与假 kit 测试）
+/// → 上溯 `target/{release,debug}/rt`。
+///
+/// 为什么把 `kit_dir/rt` 排在 target 之前：部署机只拷 kit 目录，那里没有
+/// `target/`；测试也用它放假的 `rt`，避免依赖真实知识库。
+pub fn resolve_rt_bin(kit_dir: &Path) -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("RTIS_RT_BIN") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let local = kit_dir.join("rt");
+    if local.is_file() {
+        return Some(local);
+    }
+    let mut dir = Some(kit_dir);
+    for _ in 0..8 {
+        let Some(d) = dir else { break };
+        for profile in ["release", "debug"] {
+            let cand = d.join("target").join(profile).join("rt");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        dir = d.parent();
+    }
+    None
 }
 
 impl RtisSource {
@@ -80,8 +111,6 @@ impl RtisSource {
         let mut last_unavailable: Option<String> = None;
         for token in &tokens {
             let args = vec![
-                "-I".to_string(),
-                "rt.py".to_string(),
                 "poc".to_string(),
                 "search".to_string(),
                 "--q".to_string(),
@@ -122,8 +151,6 @@ impl RtisSource {
     /// 取单条 POC 全文（L3 展开；poc get --id N --json）。
     pub fn get_poc(&self, poc_id: i64) -> Result<Value, ContextBrokerError> {
         let args = vec![
-            "-I".to_string(),
-            "rt.py".to_string(),
             "poc".to_string(),
             "get".to_string(),
             "--id".to_string(),
@@ -142,7 +169,7 @@ impl RtisSource {
                 Ok(output) => {
                     if !output.status.success() {
                         last_reason = format!(
-                            "rt.py exited with {} (stderr: {})",
+                            "rt exited with {} (stderr: {})",
                             output.status,
                             String::from_utf8_lossy(&output.stderr).trim()
                         );
@@ -150,7 +177,7 @@ impl RtisSource {
                         match serde_json::from_slice::<Value>(&output.stdout) {
                             Ok(value) => return Ok(value),
                             Err(e) => {
-                                last_reason = format!("rt.py stdout is not valid JSON: {e}");
+                                last_reason = format!("rt stdout is not valid JSON: {e}");
                             }
                         }
                     }
@@ -178,14 +205,22 @@ fn run_with_timeout(
     args: &[String],
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
-    let mut child = Command::new("python3")
+    let bin = resolve_rt_bin(kit_dir).ok_or_else(|| {
+        format!(
+            "rt 二进制不存在（找过 RTIS_RT_BIN、{}/rt、上溯 target/{{release,debug}}/rt）",
+            kit_dir.display()
+        )
+    })?;
+    let mut child = Command::new(&bin)
         .args(args)
         .current_dir(kit_dir)
+        // kit 目录由 RT_HOME 显式指定：二进制不依赖 cwd 猜目录。
+        .env("RT_HOME", kit_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("spawn python3: {e}"))?;
+        .map_err(|e| format!("spawn {}: {e}", bin.display()))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {

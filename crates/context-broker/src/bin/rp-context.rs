@@ -219,7 +219,9 @@ fn build_broker(flags: &Flags) -> Broker {
     let rtis_dir = std::env::var_os("RIP_RTIS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("integrations/rtis"));
-    if rtis_dir.join("rt.py").is_file() {
+    // 二进制可能不在 kit 目录里（部署机放 kit/rt，开发机在 target/），
+    // 所以用同一个解析器判断「能不能用」，别只看 kit 目录。
+    if context_broker::sources::rtis::resolve_rt_bin(&rtis_dir).is_some() {
         sources.push(Box::new(RtisSource::new(rtis_dir)));
     } else {
         eprintln!(

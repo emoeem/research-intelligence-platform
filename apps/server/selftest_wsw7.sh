@@ -42,7 +42,7 @@ if [ "$GUARD_MISS" = "1" ]; then
 fi
 ck "rp-wsw/rp-tool/python3/副本 四项硬守卫在位" "yes" "yes"
 
-# 分面守卫：podman + 镜像 digest（判据 1/2 e2e 面）+ rt.py 真源（判据 3 面）。
+# 分面守卫：podman + 镜像 digest（判据 1/2 e2e 面）+ RTIS 数据真源与 rt 二进制（判据 3 面）。
 PODMAN_OK=0; NUCLEI_OK=0; ZAP_OK=0; RTIS_OK=0
 command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1 && PODMAN_OK=1
 NUCLEI_DIGEST="9ff41ce98d4279ed528819ebc42cb32fe5b98916e8fb9a8633110fad83354cb8"
@@ -51,11 +51,11 @@ if [ "$PODMAN_OK" = "1" ]; then
   podman image exists "localhost/rip-nuclei@sha256:$NUCLEI_DIGEST" && NUCLEI_OK=1
   [ -n "$ZAP_DIGEST" ] && podman image exists "localhost/rip-zap@sha256:$ZAP_DIGEST" && ZAP_OK=1
 fi
-[ -f "$HOME/.dsh/redteam/knowledge.db" ] && [ -f integrations/rtis/rt.py ] && RTIS_OK=1
+[ -f "$HOME/.dsh/redteam/knowledge.db" ] && [ -x target/debug/rt ] && RTIS_OK=1
 [ "$PODMAN_OK" = "1" ] || sk "podman 不在位（容器面分面 SKIP）"
 [ "$NUCLEI_OK" = "1" ] || sk "localhost/rip-nuclei@sha256:$NUCLEI_DIGEST 不在位（判据 1 e2e 分面 SKIP——D6 预授权词形）"
 [ "$ZAP_OK" = "1" ] || sk "localhost/rip-zap@sha256:${ZAP_DIGEST:-占位} 不在位（判据 2 e2e 分面 SKIP）"
-[ "$RTIS_OK" = "1" ] || sk "RTIS 数据真源不在位（~/.dsh/redteam/knowledge.db——gitignore 运行时数据，判据 3 真实面 SKIP）"
+[ "$RTIS_OK" = "1" ] || sk "RTIS 数据真源或 rt 二进制不在位（~/.dsh/redteam/knowledge.db + target/debug/rt，判据 3 真实面 SKIP）"
 
 WORK=$(mktemp -d /tmp/wsw7-selftest.XXXXXX)
 SCAN_PORT=8080

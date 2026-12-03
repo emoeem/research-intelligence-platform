@@ -4,9 +4,9 @@
 
 红线（TOOL-INVENTORY:161）：不修改生产 RTIS 行为；本 worker 只做进程编排，
 两个入口均硬编码在本文件内（不从 task 取，固定入口）：
-- op=cli    → [python3, -I, integrations/rtis/rt.py, *args]
-              （rt.py FTS5 CLI 面；登记面只开放 poc search 检索路径，
-              shape_task 侧只产 search 参数，mode=ro，rt.py:557）
+- op=cli    → [rt, *args]（RTIS 只读 CLI；2026-12-03 起由 Rust 二进制
+              crates/rtis-kit 承担，RT_HOME 指到 integrations/rtis。
+              登记面只开放 poc search 检索路径，shape_task 侧只产 search 参数）
 - op=engine → [node, integrations/rtis/rtis_kb.mjs]，stdin 喂
               {"cmd":"search",...} JSON（JS 检索引擎调用面）
 
@@ -19,6 +19,7 @@ task 形状：{"surface": "cli"|"engine", "args": [string,...]（cli 面）,
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,6 +31,28 @@ from worker_runtime import (InvalidParams, WorkerContext,  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RTIS = ROOT / "integrations" / "rtis"
+
+
+def _rtis_bin(name: str, env_key: str) -> str:
+    """解析 RTIS Rust 二进制：env → kit 目录 → 上溯 target/{release,debug}。
+
+    rt.py / rtis.py 已于 2026-12-03 由 crates/rtis-kit 取代。找不到就抛
+    InvalidParams 而不是回落到 python —— 回落到一个已删除的脚本只会得到
+    「文件不存在」，比直接说清楚更难查。
+    """
+    cand = os.environ.get(env_key)
+    if cand and Path(cand).is_file():
+        return cand
+    here = RTIS
+    for _ in range(8):
+        for profile in ("release", "debug"):
+            p = here / "target" / profile / name
+            if p.is_file():
+                return str(p)
+        here = here.parent
+    raise InvalidParams(
+        f"{name} 二进制不存在（找过 {env_key}、kit 目录、上溯 target/{{release,debug}}）"
+    )
 MAX_ARGS = 16
 MAX_ARG_CHARS = 200
 MAX_PAYLOAD_CHARS = 65536
@@ -64,7 +87,7 @@ class RtisKbWorker(WorkerRuntime):
 
         stdin_payload: str | None = None
         if surface == "cli":
-            argv = ["python3", "-I", str(RTIS / "rt.py"), *clean]
+            argv = [_rtis_bin("rt", "RTIS_RT_BIN"), *clean]
         else:
             if clean:
                 raise InvalidParams("engine surface takes stdin_payload only, no args")
@@ -92,6 +115,7 @@ class RtisKbWorker(WorkerRuntime):
             text=True,
             cwd=str(ROOT),
             timeout=SCRIPT_TIMEOUT_S,
+            env={**os.environ, "RT_HOME": str(RTIS)},
             check=False,
             input=stdin_payload,
         )

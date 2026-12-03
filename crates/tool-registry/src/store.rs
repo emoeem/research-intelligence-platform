@@ -132,6 +132,137 @@ pub fn register(pool: &Pool, vm: &ValidatedManifest) -> Result<Registered, Regis
     .map_err(RegistryError::from)
 }
 
+/// 写回健康探针结果（P1-3）。
+///
+/// 语义（`RIP-修复计划-2026-12-02.md` P1-3 改法 1）：探针不成立的工具不能停在
+/// ACTIVE —— 那会让它照样出现在 tools/list 里、调用方按「可用」处理。这里的
+/// 处置分三档，全部只动 `health_state` / `lifecycle` / `governance` 三列：
+///
+/// - `healthy`   → `health_state='healthy'`，lifecycle 保持 `VALIDATED`；
+/// - `unknown`   → `health_state='unknown'`，**仍 ACTIVE**（通道不在注册面判定，
+///   不能因为探不了就误判它坏）；
+/// - `not_applicable` → `health_state='not_applicable'`，**lifecycle 保持不变**。
+///   注意：`probe.type=none` 有两种东西 —— 真正的元数据条目（`worker-runtime`），
+///   和「manifest 图省事没写 probe」的可派发工具（`rip.net.nmap`、
+///   `rip.web.sqlmap` 一共 25 个）。后者的正确性由 armory 冒烟验，不由探针判；
+///   把它们一并 DISABLED 等于用「没写探针」当「不可用」，会把整条执行链打掉。
+///   探针的沉默不是证据 —— 这一档只能记状态，不能改判决。
+/// - `unhealthy` → `health_state='unhealthy'`，`lifecycle='DISABLED'`。
+///
+/// 注意：**不碰 governance** —— ARCHIVED 是治理面的人为决定，探针无权替人归档。
+pub fn apply_health(
+    pool: &Pool,
+    tool_id: &str,
+    outcome: &crate::health::ProbeOutcome,
+) -> Result<(), RegistryError> {
+    let now = now_iso();
+    pool.with_conn(|c| {
+        if outcome.state == crate::health::UNHEALTHY {
+            // 只有「探到了、且不成立」才降级 lifeccyle。
+            c.execute(
+                "UPDATE tool SET health_state = ?2, lifecycle = 'DISABLED', updated_at = ?3
+                 WHERE tool_id = ?1",
+                database::rusqlite::params![tool_id, outcome.state, now],
+            )
+        } else {
+            // healthy / unknown / not_applicable：只记状态，不动 lifecycle。
+            c.execute(
+                "UPDATE tool SET health_state = ?2, updated_at = ?3 WHERE tool_id = ?1",
+                database::rusqlite::params![tool_id, outcome.state, now],
+            )
+        }
+    })
+    .map_err(RegistryError::from)?;
+    Ok(())
+}
+
+/// 一致性校验（P1-3 改法 2）：把 `tool` 表与磁盘 manifest 目录对账。
+///
+/// 两个方向都查，但只对「DB 有行、磁盘无 manifest」采取写动作
+/// （`install_state='ORPHANED'`）；「磁盘有文件、DB 无行」只报 warn —— 自动
+/// 注册会让一份刚写好、还没评审的 manifest 直接进可调用面。
+///
+/// 返回 `(orphaned, unregistered)`：前者是被标记的 tool_id，后者是仅在磁盘上
+/// 出现过的 manifest id（供调用方打日志）。
+pub fn reconcile_manifests(
+    pool: &Pool,
+    manifest_dirs: &[std::path::PathBuf],
+) -> Result<(Vec<String>, Vec<String>), RegistryError> {
+    // 磁盘侧：扫 *.json / *.yaml / *.yml，取 manifest 的 id 字段。
+    let mut on_disk: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for dir in manifest_dirs {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            if !matches!(ext, "json" | "yaml" | "yml") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let parsed: Option<Value> = if text.trim_start().starts_with('{') {
+                serde_json::from_str(&text).ok()
+            } else {
+                serde_yaml_ng::from_str(&text).ok()
+            };
+            if let Some(id) = parsed
+                .as_ref()
+                .and_then(|v| v.get("id"))
+                .and_then(Value::as_str)
+            {
+                on_disk.insert(id.to_string());
+            }
+        }
+    }
+
+    // DB 侧：全部 tool_id。
+    let db_ids: Vec<String> = pool
+        .with_conn(|c| {
+            let mut stmt = c.prepare("SELECT tool_id FROM tool ORDER BY tool_id")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok::<Vec<String>, database::rusqlite::Error>(out)
+        })
+        .map_err(RegistryError::from)?;
+
+    let now = now_iso();
+    let mut orphaned = Vec::new();
+    for id in &db_ids {
+        if on_disk.contains(id) {
+            continue;
+        }
+        // 只在它还没被标过时写，避免每次启动都刷新 updated_at。
+        let changed = pool
+            .with_conn(|c| {
+                c.execute(
+                    "UPDATE tool SET install_state = 'ORPHANED', updated_at = ?2
+                     WHERE tool_id = ?1 AND (install_state IS NULL OR install_state <> 'ORPHANED')",
+                    database::rusqlite::params![id, now],
+                )
+            })
+            .map_err(RegistryError::from)?;
+        if changed > 0 {
+            orphaned.push(id.clone());
+        }
+    }
+    let unregistered: Vec<String> = on_disk
+        .iter()
+        .filter(|id| !db_ids.contains(id))
+        .cloned()
+        .collect();
+    Ok((orphaned, unregistered))
+}
+
 fn normalize_field(v: Option<&Value>) -> Option<String> {
     v.map(crate::validate::normalize_json)
 }

@@ -5,6 +5,10 @@
 固定入口（均从本文件自身 argv 取，不从 task 取，杜绝 task 指定任意目标）：
 1. 文件模式：`rip_cli_worker.py [--env K=V ...] <script-relpath>`
    子进程固定 argv [python3, -I, <script>, *args]，脚本须位于平台仓库根下。
+1b. 二进制模式：`rip_cli_worker.py [--env K=V ...] --bin <name>`
+   子进程 argv [<name>, *args]，name 从仓库 `target/{release,debug}/` 解析
+   （`RTIS_<NAME>_BIN` 可覆盖）。2026-12-03 起 RTIS 的 CLI 由 Rust 承担，
+   这条模式就是给它们用的：不解释器、不 -I、不经 sys.path。
 2. 模块模式：`rip_cli_worker.py [--env K=V ...] --module <name> --pythonpath <relpath>`
    pythonpath 相对平台仓库根解析（可指向工作区根下的内部 kit），解析后必须
    落在工作区根内；子进程固定 argv
@@ -95,8 +99,33 @@ def _resolve_module(rest: list[str]) -> tuple[str, str]:
     return module, str(src)
 
 
+def _resolve_bin(name: str) -> Path:
+    """解析仓库内 Rust 二进制（target/release 优先），失败即 SystemExit。"""
+    if "/" in name or name.startswith("."):
+        raise SystemExit(f"invalid --bin name: {name!r}")
+    env_key = f"RTIS_{name.upper().replace('-', '_')}_BIN"
+    cand = os.environ.get(env_key)
+    if cand and Path(cand).is_file():
+        return Path(cand)
+    here = ROOT
+    for _ in range(8):
+        for profile in ("release", "debug"):
+            p = here / "target" / profile / name
+            if p.is_file():
+                return p
+        here = here.parent
+    raise SystemExit(f"binary {name!r} not found (looked for {env_key} and target/{{release,debug}})")
+
+
 ENV_PAIRS, REST = _parse_argv(sys.argv)
-if REST and REST[0] == "--module":
+if REST and REST[0] == "--bin":
+    if len(REST) < 2:
+        raise SystemExit("usage: rip_cli_worker.py --bin <name>")
+    BIN = _resolve_bin(REST[1])
+    REST = REST[2:]
+    MODE = "bin"
+    CAP = f"cli.readonly.{BIN.name}"
+elif REST and REST[0] == "--module":
     MODULE, SRC = _resolve_module(REST)
     BOOTSTRAP = (
         f"import sys; sys.path.insert(0, {SRC!r}); "
@@ -158,7 +187,9 @@ class RipCliWorker(WorkerRuntime):
                 )
             clean = [c.replace(TASK_FILE_TOKEN, "{TEMP}") for c in clean]
 
-        if MODE == "file":
+        if MODE == "bin":
+            argv = [str(BIN), *clean]
+        elif MODE == "file":
             argv = ["python3", "-I", str(SCRIPT), *clean]
         else:
             argv = ["python3", "-I", "-c", BOOTSTRAP, *clean]

@@ -21,6 +21,8 @@ members = [
     "crates/workflow-engine",
     "crates/mcp-server",
     "crates/rp-mcp-parity",
+    "crates/rtis-search",
+    "crates/rtis-kit",
     "crates/intel-db",
     "crates/wsw-message",
     "crates/wsw-runtime",
@@ -61,6 +63,11 @@ toml = "1.1"
 # 维护中 fork（原版 2024-10 归档停更），保留 serde 数据模型、duplicate key
 # 拒绝与 error 语义，MSRV 1.64；YAML 解析属通用逻辑，按复用优先纪律不手写。
 serde_yaml_ng = "0.10"
+
+# 本地时区时间戳（rtis.py 的 `now_iso()` 是 `astimezone().isoformat()` —— 本地时间带
+# 偏移，例如 `2026-12-03T11:40:01+08:00`，不是 UTC）。手写时区换算等于自己实现 tzdata，
+# 所以用 workspace 里已有的 chrono（Cargo.lock 早就有 0.4.45，iana-time-zone 也已 vendor）。
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 
 # MCP 官方 Rust SDK（rmcp 迁移批次采用，选型记录 docs/phase9/RMCP-MIGRATION.md）：
 # crates.io 发布版 3.10.0（2026-11-12 发布，不跟 git main），MSRV 1.88，
@@ -160,3 +167,12 @@ agent-engine = { path = "crates/agent-engine" }
 [profile.release]
 # 商业化基线：体积与 panic 行为显式声明
 strip = "debuginfo"
+
+[profile.dev]
+# 体积基线（2026-12-03）：cargo 默认 debug = 2 会为每个编译单元写完整 DWARF，
+# 本 workspace 有 29 个 bin + 224 个 test harness，各自静态链接一遍 501 个依赖，
+# 调试信息不共享 —— target/debug 因此达到 25G（实测 rp-report 单二进制 204MB，
+# 其中 .debug_* 占 180MB、.text 仅 11MB）。
+# line-tables-only 只保留行号表（panic 栈仍能定位到源文件行），实测 204MB -> 73MB。
+# 需要完整变量视图时用一次性覆盖：CARGO_PROFILE_DEV_DEBUG=2 cargo build ...
+debug = "line-tables-only"

@@ -21,14 +21,29 @@ import { homedir } from 'node:os'
 import { join, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 
 const HOME = homedir()
 /* 2026-11-09 解耦：默认根 = 本文件所在目录（RIP kit），不再依赖 ~/.dsh。
    RTIS_HOME 仍可指回 ~/.dsh/redteam 复刻旧布局。 */
 const ROOT = process.env.RTIS_HOME || dirname(fileURLToPath(import.meta.url))
 const DB = process.env.RTIS_DB || join(ROOT, 'knowledge.db')
-const RT = join(ROOT, 'rt.py')
-const RTIS_PY = process.env.RTIS_PY || join(ROOT, 'rtis.py')
+/* 2026-12-03：rt.py / rtis.py 已由 Rust 二进制取代（crates/rtis-kit）。
+   仍然从 kit 目录向上找 target/{release,debug}/，这样 worktree 与部署目录都能命中；
+   显式覆盖走 RTIS_RT_BIN / RTIS_TASK_BIN。 */
+function findBin(name, envKey) {
+  const cands = []
+  if (process.env[envKey]) cands.push(process.env[envKey])
+  let d = ROOT
+  for (let i = 0; i < 8; i += 1) {
+    cands.push(join(d, 'target', 'release', name), join(d, 'target', 'debug', name))
+    d = dirname(d)
+  }
+  for (const c of cands) { try { if (existsSync(c)) return c } catch { /* noop */ } }
+  return ''
+}
+const RT = findBin('rt', 'RTIS_RT_BIN')
+const TASK_BIN = findBin('rtis-task', 'RTIS_TASK_BIN')
 const SKILLS = join(ROOT, 'skills')
 const SERVER = { name: 'rt-knowledge', version: '2.0.0' }
 
@@ -77,9 +92,8 @@ async function bridge() {
 /* ── 写路径：转调 rt.py（唯一写入实现）─────────────────────────────────── */
 function runRt(args, stdin) {
   return new Promise((resolve) => {
-    const p = spawn(process.env.RT_PYTHON || 'python3', [RT, ...args], {
-      stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    })
+    if (!RT) return resolve({ ok: false, error: 'rt 二进制不存在（先 cargo build -p rtis-kit --bin rt，或设 RTIS_RT_BIN）' })
+    const p = spawn(RT, args, { stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''; let err = ''
     p.stdout.on('data', (d) => { out += d })
     p.stderr.on('data', (d) => { err += d })
@@ -95,10 +109,8 @@ function runRt(args, stdin) {
 /* ── 编排层：转调 rtis.py（同 DSH 侧的 rtis_task 工具，逻辑只有一份）────── */
 function runRtis(args) {
   return new Promise((resolve) => {
-    if (!existsSync(RTIS_PY)) return resolve({ ok: false, error: `编排引擎不存在: ${RTIS_PY}` })
-    const p = spawn(process.env.RT_PYTHON || 'python3', [RTIS_PY, ...args], {
-      stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    })
+    if (!TASK_BIN) return resolve({ ok: false, error: 'rtis-task 二进制不存在（先 cargo build -p rtis-kit --bin rtis-task，或设 RTIS_TASK_BIN）' })
+    const p = spawn(TASK_BIN, args, { stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''; let err = ''
     p.stdout.on('data', (d) => { out += d })
     p.stderr.on('data', (d) => { err += d })
@@ -173,8 +185,42 @@ function firstPara(text) {
   return (body[0] || '').slice(0, 200)
 }
 
+/* P1-4 第 3 步：skills/*.md 在磁盘上，关系边在 knowledge.db 的 k_relation 里。
+   两处都要读，所以这里做一次「skill → 推荐 POC code」的反查表，进程内缓存
+   （库是单文件、本进程不长跑重写，缓存到退出即可；RTIS_NO_CACHE=1 可关）。 */
+let SKILL_REL_CACHE = null
+
+function skillRelations() {
+  if (SKILL_REL_CACHE !== null && process.env.RTIS_NO_CACHE !== '1') return SKILL_REL_CACHE
+  const map = new Map()
+  let db = null
+  try {
+    db = new DatabaseSync(DB, { readOnly: true })
+    // dst 存的是 poc.code（稳定键，不随重建漂移）。顺带带上 title，
+    // 让 skill_list 的输出直接可读，不用再逐条 get。
+    const rows = db.prepare(
+      `SELECT r.src AS src, r.dst AS dst, COALESCE(p.title, '') AS title
+         FROM k_relation r LEFT JOIN poc p ON p.code = r.dst
+        WHERE r.type = 'recommends' AND r.src LIKE 'skill:%'`,
+    ).all()
+    for (const r of rows) {
+      const name = String(r.src).slice('skill:'.length)
+      const list = map.get(name) || []
+      if (!list.some((x) => x.code === String(r.dst))) {
+        list.push({ code: String(r.dst), title: String(r.title).slice(0, 80) })
+      }
+      map.set(name, list)
+    }
+  } catch { /* 库不可读就退化成空表，不让 skill_list 整个挂掉 */ } finally {
+    try { if (db !== null) db.close() } catch { /* noop */ }
+  }
+  SKILL_REL_CACHE = map
+  return map
+}
+
 function skillIndex() {
   const out = []
+  const rel = skillRelations()
   let names = []
   try { names = readdirSync(SKILLS) } catch { return out }
   for (const n of names) {
@@ -192,7 +238,8 @@ function skillIndex() {
       }
       if (desc === '') desc = firstPara(head)
     } catch { /* noop */ }
-    out.push({ name: n.replace(/\.md$/, ''), description: desc })
+    const nm = n.replace(/\.md$/, '')
+    out.push({ name: nm, description: desc, related_pocs: rel.get(nm) || [] })
   }
   return out
 }
@@ -214,8 +261,13 @@ async function tSearch(a) {
   if (a.component) items = items.filter((i) => low(i.component).includes(low(a.component)))
   if (a.cve) items = items.filter((i) => low(i.cve).includes(low(a.cve)))
   return {
-    ok: true, engine: 'rtis-bridge', bridge: basename(BRIDGE_PATH), db: DB,
-    tokens: r.tokens, total_candidates: r.total_candidates,
+    ok: true,
+    // 引擎名透传（'rtis-search' = Rust 引擎；'fallback' = 索引未建时的保底）。
+    // 调用方能据此判断「这次排序是不是可信的相关性排序」，别再把 fallback 当成正常结果。
+    engine: r.engine || 'rtis-bridge',
+    bridge: basename(BRIDGE_PATH), db: DB,
+    ...(r.fallback_reason === undefined ? {} : { fallback_reason: r.fallback_reason }),
+    tokens: r.tokens, groups: r.groups, total_candidates: r.total_candidates,
     count: Math.min(items.length, limit), items: items.slice(0, limit).map(compact),
   }
 }
@@ -231,6 +283,9 @@ async function tGet(a) {
     : db.prepare('SELECT * FROM poc WHERE code = ?').get(String(a.code || ''))
   if (row === undefined) return { ok: false, error: '未找到该 POC' }
   const withMeta = b.annotate([row])[0]
+  // P2-5：`opened` 是漏斗的第二级（search → opened）。没有这一级，
+  // 「搜了 297 次只开了 3 条」到底是没搜到还是没去看，永远分不清。
+  b._event('opened', withMeta.id, { q: String(a.q || ''), kind: withMeta.kind })
   const content = String(withMeta.content || '')
   return {
     ok: true, id: withMeta.id, code: withMeta.code, title: withMeta.title,
@@ -241,6 +296,15 @@ async function tGet(a) {
     rtis: withMeta.rtis, path: withMeta.path,
     content: content.length > 30000 ? content.slice(0, 30000) + '\n…[截断，全文见 path 或 rtis_knowledge action=get]' : content,
   }
+}
+
+async function tGovernance(a) {
+  const action = String(a.action || '')
+  if (action === 'gaps') return tGaps()
+  if (action === 'propose') return tPropose(a)
+  if (action === 'proposals') return tProposals(a)
+  if (action === 'review') return tReview(a)
+  return { ok: false, error: '未知识别 action: ' + action + '（gaps|propose|proposals|review）' }
 }
 
 async function tKnowledge(a) {
@@ -274,6 +338,64 @@ async function tStats() {
   let verified = 0
   try { verified = db.prepare('SELECT COUNT(*) AS n FROM poc WHERE verified = 1').get().n } catch { /* noop */ }
   return { ok: true, engine: 'rtis-bridge', bridge: BRIDGE_PATH, db: DB, poc_total: total, poc_verified: verified, skills: skillIndex().length, ...st }
+}
+
+/* ── 治理闭环（P2-7）───────────────────────────────────────────────────── */
+/* 为什么放在 MCP 面而不只在 CLI：反知识的产生时机是「刚判定了一条假阳性」和
+ * 「做完一次复盘」，那时人正在用 MCP，不在敲 CLI。把触发点放到够不着的地方，
+ * 闭环就还是空的 —— 这正是 k_proposal 三个半月只有 1 条的原因。 */
+
+/** 借 bridge 的二进制定位 + 执行能力跑一条治理命令。
+ *  治理命令与检索同协议（stdin JSON → stdout JSON），所以复用 _engine 的通道，
+ *  不再单独写一套 spawn：多一套就要多一套超时、编码、错误处理。 */
+async function governance(req) {
+  const b = await bridge()
+  if (b === null) return { ok: false, error: '引擎不可用：' + (BRIDGE_ERR || 'bridge 缺失') }
+  const bin = b._engineBin()
+  if (bin === null) {
+    return {
+      ok: false,
+      error: '未找到 rtis-search 二进制；先 cargo build --offline --release -p rtis-search',
+      hint: 'export RTIS_SEARCH_BIN=/path/to/target/release/rtis-search',
+    }
+  }
+  const r = b._engine(req)
+  if (r === null) return { ok: false, error: '治理命令执行失败（引擎返回非 ok 或超时）' }
+  return r
+}
+
+/** 扫缺口：写了反知识语义但 k_negative 里没有对应行。只读。 */
+async function tGaps() {
+  const r = await governance({ cmd: 'gaps' })
+  return r
+}
+
+/** 把缺口写成待复核提议。幂等。 */
+async function tPropose(a) {
+  const req = { cmd: 'propose' }
+  if (a.run) req.run = String(a.run)
+  return governance(req)
+}
+
+/** 复核提议。approve 才落 k_negative —— 机器不替人认定什么算反知识。 */
+async function tReview(a) {
+  const id = String(a.id || '').trim()
+  if (id === '') return { ok: false, error: 'review 需要 id（k_proposal.id，如 KP-2026-900079）' }
+  const decision = String(a.decision || '').trim()
+  if (decision === '') return { ok: false, error: 'review 需要 decision（approve | reject）' }
+  return governance({
+    cmd: 'review',
+    id,
+    decision,
+    reviewer: String(a.reviewer || 'agent'),
+    note: String(a.note || ''),
+  })
+}
+
+async function tProposals(a) {
+  const req = { cmd: 'proposals', status: String(a.status || 'pending') }
+  if (a.limit) req.limit = Number(a.limit)
+  return governance(req)
 }
 
 async function tSkillList(a) {
@@ -310,7 +432,20 @@ async function tUse(a) {
   else return { ok: false, error: 'use 需要 id 或 code' }
   if (String(a.used_on || a.on || a.target || '') === '') return { ok: false, error: 'use 需要 used_on（用在哪）' }
   const r = await runRt(args)
-  return r.ok ? { ok: true, ...r.data } : { ok: false, error: r.error }
+  // P2-5：`applied` 是漏斗的终点（真的用上了）。只在成功回填时记 —— 失败的
+  // use 不该算进「复用率」分子。
+  if (r.ok) {
+    const b2 = await bridge()
+    if (b2 !== null) {
+      const kid = Number(a.id)
+      b2._event('applied', Number.isFinite(kid) && kid > 0 ? kid : r.data?.id, {
+        used_on: String(a.used_on || a.on || a.target || ''),
+        code: r.data?.code,
+      })
+    }
+    return { ok: true, ...r.data }
+  }
+  return { ok: false, error: r.error }
 }
 
 async function tUpdate(a) {
@@ -325,7 +460,20 @@ async function tUpdate(a) {
     if (a[k] !== undefined && a[k] !== null && a[k] !== '') args.push(flag, String(a[k]))
   }
   const r = await runRt(args)
-  return r.ok ? { ok: true, ...r.data } : { ok: false, error: r.error }
+  // P2-5：`applied` 是漏斗的终点（真的用上了）。只在成功回填时记 —— 失败的
+  // use 不该算进「复用率」分子。
+  if (r.ok) {
+    const b2 = await bridge()
+    if (b2 !== null) {
+      const kid = Number(a.id)
+      b2._event('applied', Number.isFinite(kid) && kid > 0 ? kid : r.data?.id, {
+        used_on: String(a.used_on || a.on || a.target || ''),
+        code: r.data?.code,
+      })
+    }
+    return { ok: true, ...r.data }
+  }
+  return { ok: false, error: r.error }
 }
 
 /* ── 工具表 ────────────────────────────────────────────────────────────── */
@@ -408,6 +556,24 @@ const TOOLS = [
     }),
   },
   {
+    name: 'rtis_governance',
+    description:
+      '知识治理闭环（P2-7）：扫描「写了反知识语义但没有对应 k_negative」的缺口，写成待复核提议，' +
+      '复核后落库。action=gaps 只读扫描 / propose 落 k_proposal / proposals 看清单 / review 复核。' +
+      '【纪律】approve 是人（或受命 agent）的决定：机器只把缺口摆到台面上并预填，绝不自动 approve。' +
+      '判定了一条假阳性、或做完一次复盘时，先 gaps 再 propose。',
+    inputSchema: S({
+      action: { type: 'string', enum: ['gaps', 'propose', 'proposals', 'review'], description: '动作' },
+      run: STR('propose：来源 run 标识，便于追溯是哪次扫描提出的'),
+      id: STR('review：k_proposal.id（如 KP-2026-900079）'),
+      decision: STR('review：approve | reject（拼错会报错，不会静默成功）'),
+      reviewer: STR('review：复核人'),
+      note: STR('review：复核意见（会原样留痕）'),
+      status: STR('proposals：pending | approved | rejected，默认 pending'),
+      limit: NUM('proposals：条数'),
+    }, ['action']),
+  },
+  {
     name: 'rtis_task',
     description:
       '【红队任务编排·开工第一步】任务状态机 / 站型画像 / 强制知识门禁 / 工作流路由 / 结构化交接 / 复盘。' +
@@ -449,6 +615,7 @@ const HANDLERS = {
   redteam_poc_add: tAdd,
   redteam_poc_use: tUse,
   redteam_poc_update: tUpdate,
+  rtis_governance: tGovernance,
   rtis_task: tRtisTask,
 }
 

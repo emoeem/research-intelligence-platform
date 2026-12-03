@@ -39,30 +39,45 @@ fn empty_intent() -> IntentQuery {
 // rtis 源：假 kit 载具（超时 / 非零退出 / 坏 JSON / 正常解析）
 // ---------------------------------------------------------------------------
 
-const FAKE_RT_PY: &str = r#"
-import sys, time, json, pathlib
-here = pathlib.Path(__file__).parent
-mode = (here / "mode.txt").read_text().strip() if (here / "mode.txt").exists() else "ok"
-if mode == "slow":
-    with (here / "attempts.txt").open("a") as f:
-        f.write("1\n")
-    time.sleep(2.5)
-    print(json.dumps({"count": 0, "results": []}))
-elif mode == "fail":
-    sys.exit(3)
-elif mode == "badjson":
-    print("not json at all")
-else:
-    print(json.dumps({"count": 1, "limit": 5, "results": [
-        {"id": 42, "title": "fake poc", "description": "fake description", "verified": 1}
-    ]}))
+/// 假 `rt` 载具（POSIX sh）：四种模式由 `mode.txt` 驱动。
+///
+/// 2026-12-03 前这里是假的 `rt.py`（python 脚本），`rt` 转 Rust 后载体换成
+/// 同名可执行文件；**判据一字未改** —— 超时、非零退出、坏 JSON、正常解析
+/// 四种回落仍然各自要能触发。
+const FAKE_RT: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+mode=ok
+[ -f "$here/mode.txt" ] && mode=$(cat "$here/mode.txt")
+case "$mode" in
+  slow)
+    echo 1 >> "$here/attempts.txt"
+    sleep 2.5
+    printf '{"count": 0, "results": []}\n'
+    ;;
+  fail)
+    exit 3
+    ;;
+  badjson)
+    printf 'not json at all\n'
+    ;;
+  *)
+    printf '{"count": 1, "limit": 5, "results": [{"id": 42, "title": "fake poc", "description": "fake description", "verified": 1}]}\n'
+    ;;
+esac
 "#;
 
 fn make_fake_kit(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rip-p43-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create fake kit dir");
-    std::fs::write(dir.join("rt.py"), FAKE_RT_PY).expect("write fake rt.py");
+    let bin = dir.join("rt");
+    std::fs::write(&bin, FAKE_RT).expect("write fake rt");
+    // 假载具必须可执行，否则 spawn 报 PermissionDenied（不是「不可用」语义）
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod fake rt");
+    }
     dir
 }
 

@@ -16,10 +16,10 @@
 
    ```bash
    node integrations/rtis/rtis_kb.mjs <<< '{"cmd":"search","q":"目标特征词","limit":10}'
-   python3 integrations/rtis/rt.py poc search --q <组件名>
+   target/debug/rt poc search --q <组件名>        # Rust CLI（原 rt.py，2026-12-03 移植）
    ```
 
-   纪律：动任何目标前先查库；命中就取全文照做；打完回填（`rt.py poc add/use`）。
+   纪律：动任何目标前先查库；命中就取全文照做；打完回填（`rt poc add/use`）。
 
 2. **接任务先看交接**：`docs/SESSION-HANDOFF.md` 是唯一权威状态源（M0-M8 全程记录）。
 3. **数据分级**：`knowledge.db`、`platform*.db`、凭据类证据一律不入 git（.gitignore 已配）。

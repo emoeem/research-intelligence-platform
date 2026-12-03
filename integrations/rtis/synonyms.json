@@ -1,0 +1,324 @@
+{
+  "_comment": "RTIS 检索同义词表（P0-2 改动 C）。key = 概念组名，value = 该组的等价写法（小写）。命中同义写法的 token 会被并进同一个概念组，因此**不增加覆盖率分母**——这是它安全的根本原因：它只做「概念合并」，从不放宽门禁阈值。",
+  "_usage": "rtis-bridge.js groupTokens() 读本文件；环境变量 RTIS_SYNONYMS 可覆盖路径；文件缺失或解析失败时静默退化为无同义词（行为与改动前一致）。",
+  "_discipline": "只写真实等价/近等价写法。同一组里不要塞互相矛盾的词（如「上传」与「下载」），否则会把不相干条目拉高覆盖率。新增组必须先跑 bench_search.mjs 看负样本有没有被漏进来。",
+  "upload": [
+    "上传",
+    "upload",
+    "文件上传",
+    "图片上传",
+    "附件上传",
+    "上传点",
+    "multipart",
+    "文件",
+    "file",
+    "files"
+  ],
+  "bypass": [
+    "绕过",
+    "bypass",
+    "规避",
+    "逃逸",
+    "突破",
+    "filter-bypass",
+    "waf-bypass"
+  ],
+  "webshell": [
+    "webshell",
+    "getshell",
+    "web shell",
+    "一句话",
+    "一句话木马",
+    "shell",
+    "rce"
+  ],
+  "sqli": [
+    "sql注入",
+    "sqli",
+    "sql injection",
+    "注入",
+    "injection",
+    "联合注入",
+    "报错注入",
+    "盲注"
+  ],
+  "idor": [
+    "越权",
+    "idor",
+    "未授权",
+    "越权访问",
+    "未授权访问",
+    "横向越权",
+    "纵向越权",
+    "权限绕过"
+  ],
+  "authn": [
+    "鉴权",
+    "认证",
+    "authentication",
+    "auth",
+    "身份校验",
+    "登录校验",
+    "token校验"
+  ],
+  "authz": [
+    "授权",
+    "authorization",
+    "权限",
+    "permission",
+    "授权校验"
+  ],
+  "ssrf": [
+    "ssrf",
+    "服务端请求伪造",
+    "内网探测",
+    "回连"
+  ],
+  "xxe": [
+    "xxe",
+    "xml外部实体",
+    "实体注入"
+  ],
+  "lfi": [
+    "lfi",
+    "文件包含",
+    "路径穿越",
+    "path traversal",
+    "目录穿越",
+    "任意文件读取"
+  ],
+  "upload_rce": [
+    "文件上传漏洞",
+    "上传getshell",
+    "上传webshell",
+    "上传绕过"
+  ],
+  "price": [
+    "价格",
+    "金额",
+    "price",
+    "计价",
+    "定价",
+    "费用",
+    "扣费",
+    "计费"
+  ],
+  "paywall": [
+    "付费墙",
+    "paywall",
+    "订阅墙",
+    "会员墙",
+    "付费内容"
+  ],
+  "media": [
+    "媒体",
+    "media",
+    "图片",
+    "视频",
+    "音频",
+    "附件",
+    "资源文件"
+  ],
+  "sign": [
+    "签名",
+    "signature",
+    "sign",
+    "hmac",
+    "验签",
+    "加签"
+  ],
+  "encrypt": [
+    "加密",
+    "encrypt",
+    "cipher",
+    "密文",
+    "加密响应",
+    "加密通道"
+  ],
+  "plaintext": [
+    "明文",
+    "plaintext",
+    "明文旁路",
+    "未加密",
+    "裸传"
+  ],
+  "negative": [
+    "反知识",
+    "负知识",
+    "negative",
+    "误判",
+    "假阳性",
+    "false-positive",
+    "停止条件",
+    "stop-condition"
+  ],
+  "oss": [
+    "对象存储",
+    "oss",
+    "s3",
+    "bucket",
+    "存储桶",
+    "云存储"
+  ],
+  "cdn": [
+    "cdn",
+    "内容分发",
+    "边缘节点",
+    "回源",
+    "源站"
+  ],
+  "waf": [
+    "waf",
+    "防护",
+    "防火墙",
+    "拦截"
+  ],
+  "jwt": [
+    "jwt",
+    "json web token",
+    "令牌",
+    "bearer"
+  ],
+  "deser": [
+    "反序列化",
+    "deserialization",
+    "unserialize",
+    "java反序列化",
+    "php反序列化"
+  ],
+  "privesc": [
+    "提权",
+    "privesc",
+    "privilege escalation",
+    "本地提权",
+    "内核提权"
+  ],
+  "recon": [
+    "信息收集",
+    "recon",
+    "侦察",
+    "资产梳理",
+    "指纹识别",
+    "子域名"
+  ],
+  "captcha": [
+    "验证码",
+    "captcha",
+    "人机校验",
+    "滑块"
+  ],
+  "ratelimit": [
+    "限速",
+    "频率限制",
+    "rate limit",
+    "限流",
+    "暴破防护"
+  ],
+  "bruteforce": [
+    "爆破",
+    "brute force",
+    "口令爆破",
+    "密码喷洒",
+    "撞库",
+    "credential stuffing"
+  ],
+  "upload_validate": [
+    "请求体校验",
+    "参数校验",
+    "body校验",
+    "schema校验",
+    "422"
+  ],
+  "logic": [
+    "业务逻辑",
+    "logic flaw",
+    "逻辑漏洞",
+    "流程绕过",
+    "状态机绕过"
+  ],
+  "nuclei": [
+    "nuclei",
+    "nuclei模板",
+    "模板扫描"
+  ],
+  "k8s": [
+    "k8s",
+    "kubernetes",
+    "容器编排",
+    "集群"
+  ],
+  "docker": [
+    "docker",
+    "容器",
+    "镜像",
+    "container"
+  ],
+  "cloudmeta": [
+    "云元数据",
+    "metadata",
+    "169.254.169.254",
+    "实例元数据"
+  ],
+  "graphql": [
+    "graphql",
+    "图查询",
+    "introspection"
+  ],
+  "ssti": [
+    "ssti",
+    "模板注入",
+    "template injection"
+  ],
+  "xss": [
+    "xss",
+    "跨站脚本",
+    "脚本注入",
+    "反射型",
+    "存储型"
+  ],
+  "csrf": [
+    "csrf",
+    "跨站请求伪造"
+  ],
+  "filetype": [
+    "文件类型",
+    "magic byte",
+    "magic bytes",
+    "文件头",
+    "content-type"
+  ],
+  "reencode": [
+    "重编码",
+    "re-encode",
+    "reencode",
+    "二次编码",
+    "双重编码",
+    "重新压缩",
+    "转码",
+    "重新编码",
+    "再编码",
+    "压缩重存",
+    "pillow 重存",
+    "pil 重存"
+  ],
+  "exec": [
+    "执行",
+    "execute",
+    "可执行",
+    "跑起来",
+    "落地执行",
+    "handler",
+    "解析执行",
+    "被解析"
+  ],
+  "dest": [
+    "落到",
+    "落盘",
+    "落地",
+    "写入",
+    "存到",
+    "发到",
+    "上传到",
+    "回源"
+  ]
+}

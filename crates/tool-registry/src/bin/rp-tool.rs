@@ -7,6 +7,10 @@
 //!   jsonschema_lite + schemas/tool-manifest/v1.json 冻结契约），不触库；
 //! - `register --manifest <path> --db <path>`：migrate + 七条 + rule 2
 //!   版本可比 + tool/tool_version 落库（tool-registry 既有 Registry 门面）；
+//! - `health --manifest <path> [--db <path>]`（P1-3）：跑一次 Manifest 的
+//!   `health.probe` 并输出判定；带 --db 时把结果写回 `tool.health_state`；
+//! - `reconcile --db <path> [--manifest-dirs <csv>]`（P1-3）：tool 表与
+//!   manifest 目录对账，DB 有行磁盘无文件 → `install_state='ORPHANED'`；
 //! - `list --db <path>`：catalog::discover（tool 表全量）；
 //! - `get --db <path> <tool_id>`：catalog::query（tool 行 + 版本面）；
 //! - `run --db <run_db> --tool <tool_id> --input <json>`（P9-2）：经
@@ -43,6 +47,8 @@ fn die_json(code: &str, message: &str) -> ! {
 fn usage_text() -> &'static str {
     "usage: rp-tool validate --manifest <path>\n       \
      rp-tool register --manifest <path> --db <path>\n       \
+     rp-tool health --manifest <path> [--db <path>]\n       \
+     rp-tool reconcile --db <path> [--manifest-dirs <csv>]\n       \
      rp-tool list --db <path>\n       \
      rp-tool get --db <path> <tool_id>\n       \
      rp-tool run --db <run_db> --tool <tool_id> --input '<json>' [--task <id>]\n       \
@@ -134,6 +140,30 @@ fn main() {
             let manifest = parse_manifest(&manifest_path);
             let vm = tool_registry::validate::validate_static(&manifest, &Options::default())
                 .unwrap_or_else(|e| die_json("validation_failed", &format!("{e}")));
+            // P1-3：`--health` 时静态校验过了还不够 —— 真跑一次探针，探针不成立
+            // 就不许登记（`/tmp/bad.json` 那种「二进制根本不存在」正是被静态面放过
+            // 的典型：它只查 argv/权限/schema 形状，不看目标在不在）。
+            let mut health = Value::Null;
+            if rest.iter().any(|a| a == "--health") {
+                let outcome = tool_registry::health::probe_manifest(&manifest);
+                let state = outcome.state;
+                let detail = outcome.detail.clone();
+                health = json!({"state": state, "detail": detail});
+                if !outcome.is_usable() && state != tool_registry::health::UNKNOWN {
+                    println!(
+                        "{}",
+                        json!({
+                            "ok": false,
+                            "command": "validate",
+                            "tool_id": vm.id,
+                            "version": vm.version,
+                            "content_hash": vm.content_hash,
+                            "health": health,
+                        })
+                    );
+                    std::process::exit(1);
+                }
+            }
             println!(
                 "{}",
                 json!({
@@ -142,6 +172,7 @@ fn main() {
                     "tool_id": vm.id,
                     "version": vm.version,
                     "content_hash": vm.content_hash,
+                    "health": health,
                 })
             );
         }
@@ -158,6 +189,24 @@ fn main() {
             let registered = registry
                 .register(&manifest)
                 .unwrap_or_else(|e| die_json("registration_failed", &format!("{e}")));
+            // P1-3：注册已跑过探针并写回 health_state，这里回读一次给它出口径。
+            // ToolRow（store.rs 十二列投影）不含 health_state，直接读列。
+            let (health_state, lifecycle) = registry
+                .pool()
+                .with_conn(|c| {
+                    c.query_row(
+                        "SELECT COALESCE(health_state,'unknown'), COALESCE(lifecycle,'VALIDATED')
+                         FROM tool WHERE tool_id = ?1",
+                        [&registered.tool_id],
+                        |r| {
+                            Ok::<(String, String), database::rusqlite::Error>((
+                                r.get(0)?,
+                                r.get(1)?,
+                            ))
+                        },
+                    )
+                })
+                .unwrap_or_else(|_| ("unknown".to_string(), "VALIDATED".to_string()));
             println!(
                 "{}",
                 json!({
@@ -167,6 +216,76 @@ fn main() {
                     "version": registered.version,
                     "content_hash": registered.content_hash,
                     "superseded_previous": registered.superseded_previous,
+                    "health_state": health_state,
+                    "lifecycle": lifecycle,
+                })
+            );
+        }
+        "health" => {
+            let Some(manifest_path) = flag_value("--manifest") else {
+                usage()
+            };
+            let manifest = parse_manifest(&manifest_path);
+            match flag_value("--db") {
+                Some(db) => {
+                    let pool = open_pool(&db);
+                    let registry = Registry::open(pool).with_options(Options::default());
+                    let outcome = registry
+                        .probe_health(&manifest)
+                        .unwrap_or_else(|e| die_json("probe_failed", &format!("{e}")));
+                    println!(
+                        "{}",
+                        json!({
+                            "ok": true,
+                            "command": "health",
+                            "persisted": true,
+                            "state": outcome.state,
+                            "detail": outcome.detail,
+                        })
+                    );
+                    exit_for_health(&outcome);
+                }
+                None => {
+                    let outcome = tool_registry::health::probe_manifest(&manifest);
+                    println!(
+                        "{}",
+                        json!({
+                            "ok": true,
+                            "command": "health",
+                            "persisted": false,
+                            "state": outcome.state,
+                            "detail": outcome.detail,
+                        })
+                    );
+                    exit_for_health(&outcome);
+                }
+            }
+        }
+        "reconcile" => {
+            let Some(db) = flag_value("--db") else {
+                usage()
+            };
+            let pool = open_pool(&db);
+            let dirs: Vec<std::path::PathBuf> = flag_value("--manifest-dirs")
+                .unwrap_or_else(|| "manifests/tools".to_string())
+                .split(',')
+                .map(|s| std::path::PathBuf::from(s.trim()))
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect();
+            let (orphaned, unregistered) = tool_registry::store::reconcile_manifests(&pool, &dirs)
+                .unwrap_or_else(|e| die_json("reconcile_failed", &format!("{e}")));
+            for id in &unregistered {
+                eprintln!("warn: manifest {id} 在磁盘上但 tool 表无行（未自动注册）");
+            }
+            println!(
+                "{}",
+                json!({
+                    "ok": true,
+                    "command": "reconcile",
+                    "manifest_dirs": dirs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                    "orphaned": orphaned,
+                    "orphaned_count": orphaned.len(),
+                    "unregistered": unregistered,
                 })
             );
         }
@@ -407,6 +526,19 @@ fn run_via_mcp(command: &str, flag_value: &dyn Fn(&str) -> Option<String>) -> ! 
         std::process::exit(1);
     }
     std::process::exit(0);
+}
+
+/// health 子命令退出码口径：不成立 = 非 0（脚本里可 `|| echo bad`）。
+/// `unknown` 不算失败 —— 判不了 ≠ 坏了；`not_applicable` 也不算失败
+/// （元数据条目本来就不该被探活）。
+fn exit_for_health(outcome: &tool_registry::health::ProbeOutcome) {
+    if outcome.is_usable()
+        || outcome.state == tool_registry::health::UNKNOWN
+        || outcome.state == tool_registry::health::NOT_APPLICABLE
+    {
+        return;
+    }
+    std::process::exit(1);
 }
 
 /// 一次性令牌（nanos + pid 经 sha256 折叠；tool-registry 既有 hash 面）。

@@ -62,6 +62,11 @@ use mcp_server::McpServer;
 /// 单行直查 → caller_id。主库 RP_DB_PATH 面（api_key/caller 026 表随
 /// migrations 在位；表缺失/查询失败如实按 None 处理——协作派发工具
 /// fail-closed，目录面零影响，不炸启动）。查询路径只读打开，零 SQL 写。
+/// 主库连接池（P1-3 对账用；与 dispatch 侧同款 database::Pool）。
+fn open_main_pool(path: &Path) -> Result<database::Pool, String> {
+    database::Pool::open(database::PoolConfig::writable_file(path)).map_err(|e| format!("{e}"))
+}
+
 fn resolve_caller_key(token: &str, main_db: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
     let key_hash = format!("{:x}", Sha256::digest(token.as_bytes()));
@@ -182,6 +187,23 @@ fn main() {
                     .filter(|s| !s.trim().is_empty())
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("rip-data/workspaces")),
+                // P5-9d 修复面：nuclei 等容器工具的 template_ref 锚
+                // （rtis-poc:<id> → integrations/rtis/pocs/<slug>/poc.yaml）。
+                // 缺此根则 MCP 侧永远拿不到模板，nuclei 恒 FTL
+                // "no templates provided for scan"（MCP 通道原先不进
+                // verification-engine 的 template_path 分支）。
+                rtis_pocs_root: std::env::var("RP_RTIS_POCS_ROOT")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("integrations/rtis/pocs")),
+                // rtis knowledge.db（template_ref → poc.path 权威来源；
+                // 只读打开，MCP 通道不写知识库）。
+                rtis_kb_db: std::env::var("RP_RTIS_KB_DB")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("integrations/rtis/knowledge.db")),
                 runtime_node_id: std::env::var("RP_RUNTIME_NODE_ID")
                     .ok()
                     .filter(|s| !s.trim().is_empty())
@@ -224,6 +246,42 @@ fn main() {
             })
         }
     };
+
+    // P1-3：启动期 tool 表 ↔ manifest 目录一致性校验。
+    // `RIP-修复计划-2026-12-02.md` P1-3 缺陷：41 个 ACTIVE 工具的 health_state
+    // 全为空 —— 注册只写静态校验结果、从不探测，于是「manifest 已删」「镜像
+    // digest 全 0」「二进制不存在」的工具照样 ACTIVE 出现在 tools/list 里。
+    // 这里在服务对外可用之前对账一次：DB 有行、磁盘无 manifest → ORPHANED。
+    // 失败不阻塞启动（对账是巡检，不是授权闸），只打 stderr。
+    if let Some(chan) = run_channel.as_ref() {
+        match open_main_pool(&main_db) {
+            Ok(pool) => {
+                match tool_registry::store::reconcile_manifests(&pool, &chan.manifest_dirs) {
+                    Ok((orphaned, unregistered)) => {
+                        for id in &unregistered {
+                            eprintln!(
+                                "[rp-mcp] manifest {id} 在磁盘上但 tool 表无行（未自动注册，须显式 rp-tool register）"
+                            );
+                        }
+                        if orphaned.is_empty() {
+                            eprintln!(
+                                "[rp-mcp] tool/manifest 对账完成：无孤儿行（manifest 目录 {} 个）",
+                                chan.manifest_dirs.len()
+                            );
+                        } else {
+                            eprintln!(
+                                "[rp-mcp] tool/manifest 对账完成：{} 行标记 install_state=ORPHANED → {}",
+                                orphaned.len(),
+                                orphaned.join(", ")
+                            );
+                        }
+                    }
+                    Err(e) => eprintln!("[rp-mcp] tool/manifest 对账失败（不阻塞启动）：{e}"),
+                }
+            }
+            Err(e) => eprintln!("[rp-mcp] 对账跳过：主库打不开：{e}"),
+        }
+    }
 
     let server = McpServer {
         main_db: main_db.clone(),

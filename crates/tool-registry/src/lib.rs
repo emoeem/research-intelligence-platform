@@ -17,6 +17,7 @@
 pub mod catalog;
 pub mod error;
 pub mod hash;
+pub mod health;
 pub mod jsonschema_lite;
 pub mod store;
 pub mod strict_json;
@@ -87,7 +88,22 @@ impl Registry {
             validate::check_secrets(obj, &vm.id, self.secrets_lookup.as_deref())?;
         }
         validate::check_version_comparable(&self.pool, &vm.id, &vm.version)?;
-        store::register(&self.pool, &vm)
+        // P1-3：落库前跑一次真实健康探针，结果随行写入 health_state。
+        // 探针不成立的工具不给 ACTIVE —— 这正是「41 个 ACTIVE、health_state
+        // 全空」的缺口：静态校验过了就当它能用。
+        let outcome = health::probe_manifest(manifest);
+        let registered = store::register(&self.pool, &vm)?;
+        store::apply_health(&self.pool, &vm.id, &outcome)?;
+        Ok(registered)
+    }
+
+    /// 只跑健康探针并写回 `tool.health_state`（不登记、不改其它列）。
+    /// 供 `rp-tool health` 与外部巡检复用。
+    pub fn probe_health(&self, manifest: &Value) -> Result<health::ProbeOutcome, RegistryError> {
+        let vm = validate::validate_static(manifest, &self.options)?;
+        let outcome = health::probe_manifest(manifest);
+        store::apply_health(&self.pool, &vm.id, &outcome)?;
+        Ok(outcome)
     }
 
     /// 发现：列出全部已登记工具。

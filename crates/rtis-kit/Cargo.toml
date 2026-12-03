@@ -1,0 +1,36 @@
+[package]
+name = "rtis-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "RTIS 工具箱：POC 知识库读写、skill 索引、任务编排、ERI Resolve 网关、curation。原 integrations/rtis 下 Python 的 Rust 等价实现"
+
+[dependencies]
+rtis-search = { path = "../rtis-search" }
+regex = "=1.13.1"
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+sha2 = { workspace = true }
+chrono = { workspace = true }
+rand = "=0.8.8"
+
+[[bin]]
+name = "rtis-eri"
+path = "src/bin/rtis_eri.rs"
+
+[[bin]]
+name = "rtis-shadow"
+path = "src/bin/rtis_shadow.rs"
+[[bin]]
+name = "rt"
+path = "src/bin/rt.rs"
+[[bin]]
+name = "rtis-curate"
+path = "src/bin/rtis_curate.rs"
+
+[[bin]]
+name = "rtis-task"
+path = "src/bin/rtis_task.rs"

@@ -13,96 +13,49 @@
  *   本模块就是这三个断点的桥：**只做加法，不改既有行为**——
  *   数据库缺 k_* 表时全部方法优雅退化（available() === false），插件行为与升级前一致。
  *
- * 设计约束（与 rtis/design/Knowledge_Intelligence_Design.md §2 一致）：
- *   · 分词：ASCII 词元（保 hex2bin / _tpl_ / x-amz-cf-pop 整体，同时拆子片段）+ CJK 2-gram；
- *   · 排序：text(bm25 饱和 × 组覆盖率) 主 + verified 弱偏置 + 证据等级 + 时效；
- *   · 组覆盖率门禁：词组 token 命中 ≥ ceil(0.6·n) 才算命中，防「长中文概念只蹭到一个通用 2-gram」；
- *   · 全程只读 + 只往 k_event 追加事件，不改 poc / 不删条目 / 不动 skills。
+ * 检索实现（2026-12-02 起）：**分词与相关性排序全部交给 `crates/rtis-search`**
+ *   · 分词：jieba-rs（成熟中文分词库），不再自研 2-gram + 词表最大匹配；
+ *   · 索引/打分：SQLite FTS5 + `bm25()`，字段权重走 FTS5 原生参数；
+ *   · 概念合并：`synonyms.json` 人工维护的概念组，只做召回合并、不降低门槛；
+ *   · 排序：分组 bm25 融合（sum/max 混合）+ 标题命中奖励 + 最小命中组数门禁。
+ *
+ * 本文件只保留**知识层语义**：k_meta 过滤（archetype / type）、反知识标记、关系、
+ * 事件遥测、以及「查不到时优雅退化」。不再有自研打分权重——那部分归 Rust，
+ * 因为「哪个算法更准」必须能被 bench 单独度量，混在 JS 里改不动也测不了。
+ *
+ * 设计约束：
+ *   · 全程只读 + 只往 k_event 追加事件，不改 poc / 不删条目 / 不动 skills；
+ *   · 引擎不可用（二进制缺失 / 未建索引）时退化为「按 verified 排序的朴素检索」，
+ *     绝不因为搜索引擎没就绪就让检索整体报错。
  *
  * 这个文件不依赖 Cordis，可被 store-core.js、bin/cli.mjs 与离线脚本直接复用。
  */
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join, basename } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { join, basename, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-/* ── 权重（与 rtis/tools/kb_search_v2.py 同源；改这里必须同步跑 bench 回归）──── */
-const SAT = 4.0            /* bm25 饱和归一化分母: x/(x+SAT) */
-const GROUP_MATCH_RATIO = 0.6
-/* 低于此相关性直接丢弃（负样本门禁）；可用 RTIS_MIN_TEXT 覆盖以便调参回归 */
-const MIN_TEXT = Number(process.env.RTIS_MIN_TEXT || 0.48)
-const W = {
-  text: 0.55,              /* 相关性主体（离线脚本 0.35 + 原 context 权重合并） */
-  verified: 0.10,
-  evidence: 0.05,
-  recency: 0.10,
-  stale: -0.05,
-}
-const FIELD_W = {
-  title: 3.0, code: 2.0, cve: 3.0, component: 2.0, tags: 2.0,
-  versions: 1.0, description: 2.0, usage: 1.0, content: 1.0,
-}
+/* 证据等级 → 数值。**只用于输出展示**，不参与排序：实测把它混进相关性打分会让
+ * 长篇 skill（manual, verified=1）压过精准 POC，MRR 从 0.795 掉到 0.636。
+ * 相关性归 Rust（FTS5 bm25），可信度归 k_meta，两者不交叉。 */
 const K_SCORE = { K0: 0.0, K1: 0.25, K2: 0.5, K3: 0.8, K4: 1.0 }
 
-/* ── 分词 ──────────────────────────────────────────────────────────────── */
-const WORD_RE = /[a-z0-9_-]*[a-z0-9][a-z0-9_-]*/g
-const CJK_RE = /[\u4e00-\u9fff]+/g
+/* 引擎与配置文件的定位基准：本文件所在目录（integrations/rtis/）。 */
+const HOME = dirname(fileURLToPath(import.meta.url))
 
+/* ── 小工具（文本）─────────────────────────────────────────────────────── */
 export function hasCjk(text) {
   return /[\u4e00-\u9fff]/.test(String(text || ''))
 }
 
-/** 词干：去掉标识符两端的 - / 单侧 _（`x-amz-cf-id` ≈ `amz`；但 `_tpl_` 这种双下划线包裹的
- *  cookie 名是**精确标识符**，不参与归并——否则会退化成搜 `tpl`，召回一堆模板描述）。 */
-function stem(tok) {
-  const t = String(tok)
-  if (/^_.*_$/.test(t) && t.length > 2) return t
-  return t.replace(/^[-]+/, '').replace(/[-]+$/, '').replace(/^_(?=[a-z0-9])/, '').replace(/(?<=[a-z0-9])_$/, '')
-}
-
-/** 把 token 归并成「概念组」：同 stem 的不同写法只算一个组，防覆盖率被同义词稀释。 */
-function groupTokens(tokens) {
-  const groups = new Map()
-  for (const t of tokens) {
-    const k = stem(t) || t
-    const g = groups.get(k)
-    if (g === undefined) groups.set(k, [t])
-    else if (!g.includes(t)) g.push(t)
-  }
-  return groups
-}
-
-function subtokens(word) {
-  const out = new Set([word])
-  for (const part of word.split(/[-_]+/)) if (part.length >= 2) out.add(part)
-  return out
-}
-
-/** 查询与文档共用同一套分词，保证「文档怎么切，查询就怎么切」。 */
-export function tokenize(text) {
-  const low = String(text || '').toLowerCase()
-  if (low === '') return []
-  const toks = []
-  for (const w of low.match(WORD_RE) || []) toks.push(...subtokens(w))
-  for (const run of low.match(CJK_RE) || []) {
-    if (run.length === 1) toks.push(run)
-    else for (let i = 0; i < run.length - 1; i += 1) toks.push(run.slice(i, i + 2))
-  }
-  return toks
-}
-
 /* ── 小工具 ────────────────────────────────────────────────────────────── */
 function nowIso() { return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }
-function daysSince(iso) {
-  if (!iso) return 9999
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t)) return 9999
-  return (Date.now() - t) / 86400000
-}
-function recencyScore(iso) {
-  const d = daysSince(iso)
-  if (d <= 180) return 1
-  if (d >= 730) return 0
-  return 1 - (d - 180) / 550
+
+/** 进程启动时刻（run_id 的时间成分；不用 Date.now() 是因为同一毫秒内起两个
+ *  进程会撞 id，而 pid 已足够区分，时间只用来给人读）。 */
+function processStartMs() {
+  try { return Date.now() - Math.round(process.uptime() * 1000) } catch { return Date.now() }
 }
 
 /* ── 表探测 ────────────────────────────────────────────────────────────── */
@@ -124,6 +77,23 @@ export class RtisBridge {
     this._db = null
     this._schema = null
     this._schemaAt = 0
+    /** P2-5：一次会话的稳定 run_id。MCP 侧是长活进程 —— 用进程级派生值，
+     *  同一进程的所有检索归到同一个 run，trace(run_id) 才能还原一次会话的漏斗。
+     *  外部可用 RTIS_RUN_ID 覆盖（编排层若想按任务串起来就传自己的 id）。 */
+    this.runId = String(
+      process.env.RTIS_RUN_ID
+      || `proc-${process.pid}-${new Date(processStartMs()).toISOString().slice(0, 19).replace(/[-:T]/g, '')}`,
+    )
+  }
+
+  /** P2-5：事件写入的「绝不打断主流程」包装。
+   *  `logEvent` 自己去查表、自己 try/catch，但遥测不能因为一个坏 payload 或
+   *  只读挂载把检索弄挂 —— 这里再包一层，任何异常静默吞掉。 */
+  _event(event, knowledgeId, payload) {
+    // 注意 knowledgeId 传 null 表示「这条事件不挂在某条知识上」；logEvent 里
+    // `Number(null)` 会算出 0，所以归一成 undefined（那边才落 NULL）。
+    const kid = knowledgeId === null || knowledgeId === undefined ? undefined : Number(knowledgeId)
+    try { return this.logEvent(this.runId, event, kid, payload) } catch { return { ok: false } }
   }
 
   db() {
@@ -202,33 +172,8 @@ export class RtisBridge {
     return rows
   }
 
-  /* ── 候选召回 ─────────────────────────────────────────────────────────── */
-  _candidates(tokens, cap = 400) {
-    const db = this.db()
-    const ids = new Set()
-    if (db === null || tokens.length === 0) return ids
-    const like = (t) => '%' + t.replace(/[%_]/g, (c) => '\\' + c) + '%'
-    const fields = ['title', 'code', 'cve', 'component', 'versions', 'tags', 'description', 'usage']
-    const sqlOne = `SELECT id FROM poc WHERE ${fields.map((f) => `${f} LIKE ? ESCAPE '\\'`).join(' OR ')} LIMIT ${cap}`
-    let stmt
-    try { stmt = db.prepare(sqlOne) } catch { return ids }
-    for (const t of tokens) {
-      if (t.length < 2 && !hasCjk(t)) continue
-      try {
-        for (const r of stmt.all(...fields.map(() => like(t)))) ids.add(Number(r.id))
-      } catch { /* 单 token 失败不影响其它 */ }
-      if (ids.size >= cap * 2) break
-    }
-    /* content 只在上面没召回时才补扫（内容列 588KB，单独走一次） */
-    if (ids.size === 0 && tokens.length > 0) {
-      try {
-        const s2 = db.prepare(`SELECT id FROM poc WHERE content LIKE ? ESCAPE '\\' LIMIT ${cap}`)
-        for (const t of tokens) for (const r of s2.all(like(t))) ids.add(Number(r.id))
-      } catch { /* noop */ }
-    }
-    return ids
-  }
-
+  /** 按 id 批量取 poc 行（400 一批，避开 SQLite 变量上限）。
+   *  只取检索要展示的列 + content 长度 —— 正文本身有 700KB 总量，全取会把进程内存拉高。 */
   _rows(ids) {
     const db = this.db()
     const out = []
@@ -249,90 +194,200 @@ export class RtisBridge {
     return out
   }
 
-  _contentOf(id) {
-    try {
-      const r = this.db().prepare('SELECT COALESCE(content, \'\') AS c, path FROM poc WHERE id = ?').get(Number(id))
-      if (r === undefined) return ''
-      if (r.c !== '') return r.c
-      if (r.path && existsSync(r.path)) return readFileSync(r.path, 'utf8')
-    } catch { /* noop */ }
-    return ''
+  /* ── 检索：交给 `crates/rtis-search`（jieba + FTS5 bm25）─────────────────
+   *
+   * 这一层刻意只剩「调引擎 + 套知识层过滤 + 装元信息」。分词、字段权重、bm25、
+   * 组覆盖率门禁都在 Rust 里，理由是可度量：`bench_v2.mjs` 能单独跑引擎、单独比
+   * 两版算法，而写在 JS 里的打分和 SQL 召回缠在一起，改一个数说不清谁的责任。
+   *
+   * 与旧实现的行为差异（都是修好的缺陷，不是回归）：
+   *   · 旧：LIKE 扫 8 个字段 + content 只在零召回时才补扫 → 正文命中不进召回；
+   *     新：FTS5 索引覆盖 title/cve/component/versions/tags/description/content。
+   *   · 旧：自研 2-gram + 词表最大匹配，会产生 件上/传绕 这类伪词元；
+   *     新：jieba-rs 真词分词。
+   *   · 旧：字段权重 × 手调 SAT 饱和 + 双闸门（覆盖率 + MIN_TEXT）；
+   *     新：FTS5 原生 bm25 字段权重 + 最小命中组数 + 标题命中奖励。
+   */
+
+  /** 引擎二进制：`RTIS_SEARCH_BIN` 优先，其次二进制同级的 target/{release,debug}/rtis-search。 */
+  _engineBin() {
+    if (this._bin !== undefined) return this._bin
+    const cands = []
+    if (process.env.RTIS_SEARCH_BIN) cands.push(process.env.RTIS_SEARCH_BIN)
+    // 从 integrations/rtis/ 往上找到仓库根，再试 target/{release,debug}
+    let dir = HOME
+    for (let i = 0; i < 5; i += 1) {
+      cands.push(join(dir, 'target', 'release', 'rtis-search'))
+      cands.push(join(dir, 'target', 'debug', 'rtis-search'))
+      const up = dirname(dir)
+      if (up === dir) break
+      dir = up
+    }
+    this._bin = cands.find((c) => { try { return existsSync(c) } catch { return false } }) || null
+    return this._bin
   }
 
-  /* ── 打分 ─────────────────────────────────────────────────────────────── */
-  scoreRow(row, tokens, metas) {
-    const fields = {
-      title: row.title, code: row.code, cve: row.cve, component: row.component,
-      versions: row.versions, tags: row.tags, description: row.description, usage: row.usage,
-    }
-    const groups = groupTokens(tokens)
-    let matchedGroups = 0
-    let weighted = 0
-    let content = null
-    for (const variants of groups.values()) {
-      let best = 0
-      for (const t of variants) {
-        let hit = 0
-        for (const [f, w] of Object.entries(FIELD_W)) {
-          if (f === 'content') continue
-          const v = fields[f]
-          if (!v) continue
-          if (String(v).toLowerCase().includes(t)) hit += w
-        }
-        if (hit === 0 && row.has_content === 1) {
-          if (content === null) content = this._contentOf(row.id).toLowerCase()
-          if (content.includes(t)) hit += FIELD_W.content * 3   /* 正文命中一次抵三次，鼓励「完整方法」 */
-        }
-        if (hit > best) best = hit
+  /** 引擎是否可用：二进制存在 **且** 索引表存在。
+   *  索引没建时返回 false，让 search 走退化路径 —— 否则每次都 spawn 一个必然空手的进程。
+   *  索引状态缓存 60s（重建索引是离线动作，不需要即时可见）。 */
+  engineReady() {
+    const now = Date.now()
+    if (this._engineOk !== undefined && now - this._engineAt < 60000) return this._engineOk
+    const bin = this._engineBin()
+    let ok = false
+    if (bin !== null) {
+      const db = this.db()
+      if (db !== null) {
+        try {
+          const r = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='poc_fts_v2'").get()
+          ok = r !== undefined && r !== null
+        } catch { ok = false }
       }
-      if (best > 0) matchedGroups += 1
-      weighted += Math.min(best, 9)
     }
-    const coverage = groups.size === 0 ? 0 : matchedGroups / groups.size
-    if (matchedGroups < Math.max(1, Math.ceil(groups.size * GROUP_MATCH_RATIO))) return null
-    const textScore = (weighted / (weighted + SAT)) * coverage
-    if (textScore < MIN_TEXT) return null
-    const m = metas.get(Number(row.id))
-    const evidence = m ? (K_SCORE[m.evidence_level] ?? 0) : (row.verified === 1 ? 0.8 : 0)
-    const total = W.text * textScore
-      + W.verified * (row.verified === 1 ? 1 : 0)
-      + W.evidence * evidence
-      + W.recency * recencyScore(row.updated_at || row.created_at)
-      + (row.verified !== 1 && daysSince(row.updated_at) > 365 ? W.stale : 0)
-    return { total: Number(total.toFixed(4)), text: Number(textScore.toFixed(4)), coverage: Number(coverage.toFixed(2)) }
+    this._engineOk = ok
+    this._engineAt = now
+    return ok
   }
 
-  /** 主检索入口：返回带 rtis 注解与 `score` 的 poc 行（按相关性排序）。 */
+  /** 调引擎：一次请求一个进程（协议与 `rtis_kb.mjs` 一致：stdin JSON → stdout JSON）。
+   *  为什么不用常驻进程：检索是低频动作（一次会话几十次），进程启动 ~10ms 远小于一次
+   *  FTS5 查询本身；常驻进程要处理崩溃重启、僵尸、EOF，得不偿失。 */
+  _engine(req) {
+    const bin = this._engineBin()
+    if (bin === null) return null
+    try {
+      const out = execFileSync(bin, [this.path], {
+        input: JSON.stringify(req),
+        encoding: 'utf8',
+        timeout: Number(process.env.RTIS_SEARCH_TIMEOUT_MS || 15000),
+        maxBuffer: 32 * 1024 * 1024,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      const j = JSON.parse(out)
+      return j && j.ok === true ? j : null
+    } catch { return null }
+  }
+
+  /** 主检索入口：返回带 rtis 注解的 poc 行，按引擎给出的相关性排序。 */
   search(text, opts = {}) {
     const limit = Math.min(Number(opts.limit) || 20, 200)
     const q = String(text || '').trim()
     if (q === '') return { ok: false, error: 'q 为空', items: [] }
     if (!this.available()) return { ok: false, error: 'rtis 未启用（k_* 表不存在）', items: [] }
-    const tokens = [...new Set(tokenize(q))].filter((t) => t.length >= 2 || hasCjk(t))
-    if (tokens.length === 0) return { ok: true, items: [], tokens: [] }
+    this._event('search', null, {
+      q,
+      limit,
+      archetype: String(opts.archetype || ''),
+      type: String(opts.type || ''),
+    })
+
     const wanted = String(opts.archetype || '').trim().toLowerCase()
     const typeWanted = String(opts.type || '').trim().toLowerCase()
-    const cand = this._candidates(tokens)
-    if (cand.size === 0) return { ok: true, items: [], tokens }
-    const rows = this._rows(cand)
-    const metas = this.metaMap(rows.map((r) => r.id))
-    const scored = []
-    for (const r of rows) {
+
+    /* archetype / type 过滤必须在**引擎之前**决定策略：
+     * 引擎不知道 k_meta，只能在拿到排序结果后过滤；而过滤会砍掉条数，
+     * 所以带过滤时向引擎多要一些候选（按经验 ×8，上限 200 —— 引擎自身的
+     * 总分页上限就是 200）。纯文本查询则原样要 limit 条。 */
+    const filtered = wanted !== '' || typeWanted !== ''
+    const askLimit = filtered ? Math.min(limit * 8, 200) : Math.min(limit * 4, 200)
+
+    const res = this.engineReady()
+      ? this._engine({ cmd: 'search', q, limit: askLimit })
+      : null
+
+    if (res === null) {
+      // 引擎不可用：退化为朴素检索（FTS 表在就跑 FTS，不在就按 verified 取最近更新）。
+      // 这条路径的存在意义是「搜索引擎没就绪时检索仍然能出结果」，不是等价替换。
+      return this._searchFallback(q, { limit, wanted, typeWanted, reason: this.engineReady() ? 'engine_failed' : 'no_index' })
+    }
+
+    const ranked = Array.isArray(res.items) ? res.items : []
+    if (ranked.length === 0) {
+      this._event('returned', null, { q, candidates: 0, scored: 0, ids: [] })
+      return { ok: true, tokens: res.terms || [], total_candidates: 0, engine: 'rtis-search', items: [] }
+    }
+
+    const byId = new Map()
+    for (const r of this._rows(new Set(ranked.map((i) => Number(i.id))))) byId.set(Number(r.id), r)
+    const metas = this.metaMap([...byId.keys()])
+    const negIds = this.negativeIds()
+    const items = []
+    for (const hit of ranked) {
+      const id = Number(hit.id)
+      const row = byId.get(id)
+      if (row === undefined) continue
+      const m = metas.get(id)
       if (wanted !== '') {
-        const m = metas.get(Number(r.id))
         const arch = m ? safeJson(m.archetypes, []).join(' ').toLowerCase() : ''
         if (!arch.includes(wanted)) continue
       }
       if (typeWanted !== '') {
-        const m = metas.get(Number(r.id))
         if (!m || String(m.normalized_type || '').toLowerCase() !== typeWanted) continue
       }
-      const s = this.scoreRow(r, tokens, metas)
-      if (s === null) continue
-      scored.push({ ...r, score: s.total, rtis: metaOf(metas.get(Number(r.id)), this.negativeIds()) })
+      items.push({
+        ...row,
+        score: Number(hit.score) || 0,
+        engine_score: {
+          score: Number(hit.score) || 0,
+          coverage: Number(hit.coverage) || 0,
+          title_coverage: Number(hit.title_coverage) || 0,
+          groups: Array.isArray(hit.groups) ? hit.groups : [],
+        },
+        rtis: metaOf(m, negIds),
+      })
+      if (items.length >= limit) break
     }
-    scored.sort((a, b) => b.score - a.score || (b.verified === 1) - (a.verified === 1) || (b.hit_count || 0) - (a.hit_count || 0))
-    return { ok: true, tokens, total_candidates: cand.size, items: scored.slice(0, limit) }
+    this._event('returned', null, {
+      q,
+      candidates: ranked.length,
+      scored: ranked.length,
+      ids: items.map((i) => Number(i.id)),
+    })
+    return {
+      ok: true,
+      tokens: res.terms || [],
+      groups: res.groups || [],
+      total_candidates: ranked.length,
+      engine: 'rtis-search',
+      items,
+    }
+  }
+
+  /** 退化检索：引擎没就绪时的保底，**不追求相关性**，只保证「有结果且按可信度排」。 */
+  _searchFallback(q, { limit, wanted, typeWanted, reason }) {
+    const db = this.db()
+    const rows = []
+    if (db !== null) {
+      try {
+        // 用 FTS5 索引表做朴素贪心（有索引时）；没有索引就全表按可信度取。
+        // 注意：这里**不**做中文分词匹配，只按 LIKE 粗筛 —— 它的定位是保底，不是召回。
+        const pat = '%' + q.replace(/[%_]/g, (c) => '\\' + c) + '%'
+        const stmt = db.prepare(
+          `SELECT * FROM poc
+            WHERE title LIKE ?1 ESCAPE '\\' OR tags LIKE ?1 ESCAPE '\\' OR component LIKE ?1 ESCAPE '\\'
+            ORDER BY verified DESC, hit_count DESC, updated_at DESC LIMIT ?2`,
+        )
+        rows.push(...stmt.all(pat, Math.min(limit * 4, 200)))
+      } catch { /* noop */ }
+    }
+    const metas = this.metaMap(rows.map((r) => r.id))
+    const negIds = this.negativeIds()
+    const items = []
+    for (const r of rows) {
+      const m = metas.get(Number(r.id))
+      if (wanted !== '') {
+        const arch = m ? safeJson(m.archetypes, []).join(' ').toLowerCase() : ''
+        if (!arch.includes(wanted)) continue
+      }
+      if (typeWanted !== '') {
+        if (!m || String(m.normalized_type || '').toLowerCase() !== typeWanted) continue
+      }
+      // score 用可信度而非相关性：调用方看到 engine='fallback' 就该知道排序含义变了。
+      items.push({ ...r, score: Number(r.verified) === 1 ? 1 : 0, rtis: metaOf(m, negIds) })
+      if (items.length >= limit) break
+    }
+    this._event('returned', null, { q, candidates: rows.length, scored: items.length, ids: items.map((i) => Number(i.id)), fallback: reason })
+    return { ok: true, tokens: [], total_candidates: rows.length, engine: 'fallback', fallback_reason: reason, items }
   }
 
   /* ── 关系 / 反知识 / 站型视图 ─────────────────────────────────────────── */
@@ -528,4 +583,16 @@ function categoryOf(code) {
   return 'other'
 }
 
-export { tokenize as rtisTokenize }
+/** 诊断用：当前检索走哪个引擎、二进制在哪、索引表是否就绪。
+ *  （旧版这里返回自研 lexicon 的词条数——那套分词已删除，改由 crates/rtis-search 承担。） */
+export { engineInfo }
+
+function engineInfo(knowledgePath) {
+  const b = rtisBridgeFor(knowledgePath)
+  return {
+    engine: b.engineReady() ? 'rtis-search' : 'fallback',
+    binary: b._engineBin(),
+    synonyms: process.env.RTIS_SYNONYMS || join(HOME, 'synonyms.json'),
+    index_ready: b.engineReady(),
+  }
+}

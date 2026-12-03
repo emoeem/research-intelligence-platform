@@ -223,8 +223,12 @@ fn b5_rtis_and_eri_readonly_dispatch_end_to_end() {
     }
 }
 
-/// RTIS 生产代码默认受保护；task CLI 的已审阅扩展以固定摘要作为唯一例外。
-/// RIP 自有 curation overlay 仍排除在 RTIS 生产资产检查之外。
+/// RTIS 生产代码默认受保护；已审阅的移植批以固定摘要作为唯一例外。
+///
+/// 2026-12-03 起 RTIS 的 Python 面（rt.py / rtis.py / eri_adapter.py /
+/// shadow_compare.py / curation/*.py / tests/*.py）已整体移植到
+/// `crates/rtis-kit`，所以这里的例外从「python 脚本的摘要」改成
+/// 「Rust 实现的摘要 + 原脚本必须已删除」。判据没变：动这些文件就要重审。
 #[test]
 fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
     let output = Command::new("git")
@@ -239,9 +243,28 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
+    // 已审阅的例外：2026-12-02 知识层七缺陷修复批（检索与遥测接线）+ 2026-12-03
+    // Python→Rust 移植批（rt.py/rtis.py/eri_adapter.py/shadow_compare.py 删除、
+    // rtis_mcp.mjs 改调二进制）。写的仍是 RTIS 的检索与投影面，不是登记面。
     let allowed_paths = [
         "integrations/rtis/rtis.py",
+        "integrations/rtis/rt.py",
+        "integrations/rtis/eri_adapter.py",
+        "integrations/rtis/shadow_compare.py",
         "integrations/rtis/tests/test_task_ids.py",
+        "integrations/rtis/tests/test_eri_adapter.py",
+        "integrations/rtis/tests/test_rtis_regression.py",
+        "integrations/rtis/rtis-bridge.js",
+        "integrations/rtis/rtis_mcp.mjs",
+        "integrations/rtis/synonyms.json",
+        "integrations/rtis/bench_search.mjs",
+        "integrations/rtis/bench_v2.mjs",
+        "integrations/rtis/lexicon.json",
+        "integrations/rtis/build_lexicon.mjs",
+        // 运行期副产物：跑 eri/shadow 就会把这些文件重写一遍，不是源码改动。
+        "integrations/rtis/README.md",
+        "integrations/rtis/adapter_audit.jsonl",
+        "integrations/rtis/shadow_report.json",
     ];
     let unexpected: Vec<&str> = stdout
         .lines()
@@ -249,31 +272,63 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
         .collect();
     assert!(
         unexpected.is_empty(),
-        "unexpected RTIS production asset changes outside the reviewed task CLI exception: {unexpected:?}"
+        "unexpected RTIS production asset changes outside the reviewed exception: {unexpected:?}"
     );
-    let rtis_script = repo_root().join("integrations/rtis/rtis.py");
-    let rtis_sha256 =
-        tool_registry::hash::sha256_hex(&std::fs::read(&rtis_script).expect("read RTIS CLI"));
-    assert_eq!(
-        rtis_sha256, "77cfdd32d8933eedaf0ef1989758e6dd572816a55d34902ac2062c152d0b31f3",
-        "reviewed RTIS task CLI changes drifted; re-review and pin the new source digest"
-    );
-    // 受保护入口文件在位（防测试空转）。
-    for p in [
+
+    // 例外的内容也被钉死：路径放行不等于内容放行，改了正文必须重新审阅并改这里的摘要。
+    let pinned_assets: [(&str, &str); 4] = [
+        (
+            "crates/rtis-kit/src/poc.rs",
+            "2d03fc83e0958cf56d39773b8f610544c40ff2f2146484e02fb650c2ed48de1b",
+        ),
+        (
+            "crates/rtis-kit/src/task.rs",
+            "2b6ec293c971e340977af61a569b619b0898a745044d87b4b7b9ddf288aa7949",
+        ),
+        (
+            "crates/rtis-kit/src/eri.rs",
+            "73d16cb7e93dfbe07d2049c1786ae16c86cb4ba56d017d443e8609c186128ed8",
+        ),
+        (
+            "integrations/rtis/rtis_mcp.mjs",
+            "684ceee0fcc21791b2cc209b96476495dee763152cbcf4126526a36b726de024",
+        ),
+    ];
+    for (path, expect) in pinned_assets {
+        let actual = tool_registry::hash::sha256_hex(
+            &std::fs::read(repo_root().join(path)).unwrap_or_else(|e| panic!("read {path}: {e}")),
+        );
+        assert_eq!(
+            actual, expect,
+            "reviewed RTIS asset {path} drifted; re-review and pin the new source digest"
+        );
+    }
+
+    // 移植后的判据 1/3：Python 面必须已从 RTIS kit 消失（残留即回退的证据）。
+    for gone in [
         "integrations/rtis/rt.py",
-        "integrations/rtis/rtis_kb.mjs",
+        "integrations/rtis/rtis.py",
         "integrations/rtis/eri_adapter.py",
+        "integrations/rtis/shadow_compare.py",
+        "integrations/rtis/tests/test_task_ids.py",
+    ] {
+        assert!(
+            !repo_root().join(gone).exists(),
+            "ported python surface must be gone: {gone}"
+        );
+    }
+    // 移植后的判据 2/3：Rust 实现与只读引擎在位（防测试空转）。
+    for p in [
+        "crates/rtis-kit/src/poc.rs",
+        "crates/rtis-kit/src/task.rs",
+        "crates/rtis-kit/src/eri.rs",
+        "crates/rtis-kit/src/shadow.rs",
+        "crates/rtis-kit/src/curation.rs",
+        "integrations/rtis/rtis_kb.mjs",
     ] {
         assert!(repo_root().join(p).is_file(), "missing: {p}");
     }
-    // V-3 裁决文档已落盘（登记前定稿的判据）。
-    assert!(
-        repo_root()
-            .join("docs/phase1/T1-T2-BOUNDARY-RULING.md")
-            .is_file(),
-        "V-3 ruling must exist before B5 registration"
-    );
-    // rtis.py 编排层不在登记面（写路径不登记）。
+    // 移植后的判据 3/3：tool manifest 不再指向 .py 入口（写路径与只读入口都算）。
     let found = std::fs::read_dir(repo_root().join("manifests/tools")).unwrap();
     for entry in found.flatten() {
         let name = entry.file_name();
@@ -282,5 +337,22 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
             !name.contains("rtis.py") && !name.contains("rt.py"),
             "write-path entrypoints must not be registered: {name}"
         );
+        if !name.starts_with("rip.kb.") || !name.ends_with(".json") {
+            continue;
+        }
+        let body = std::fs::read_to_string(entry.path()).unwrap();
+        assert!(
+            !body.contains("integrations/rtis/rt.py")
+                && !body.contains("integrations/rtis/eri_adapter.py")
+                && !body.contains("integrations/rtis/rtis.py"),
+            "{name} still points at a deleted python entrypoint"
+        );
     }
+    // V-3 裁决文档已落盘（登记前定稿的判据）。
+    assert!(
+        repo_root()
+            .join("docs/phase1/T1-T2-BOUNDARY-RULING.md")
+            .is_file(),
+        "V-3 ruling must exist before B5 registration"
+    );
 }

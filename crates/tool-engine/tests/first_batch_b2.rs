@@ -287,6 +287,14 @@ fn b2_protected_scripts_untouched_by_tests() {
         "rip3_source_monitor.py",
         "test_rip3_source_monitor.py",
         "phase7_source_monitor_pg_smoke.py",
+        // 2026-12-03：RTIS Python→Rust 移植。`rt.py` 已由 crates/rtis-kit 取代，
+        // 这个 worker 原来把 argv 写死成 [python3, -I, <script>]；新增 `--bin`
+        // 模式让 manifest 能直接起 Rust 二进制，旧的 python 通道仍在（其它
+        // 工具还在用），只是不再被 RTIS 使用。
+        "rip_cli_worker.py",
+        // 同上：这个 worker 的 cli 面原来固定 spawn `python3 -I rt.py`，
+        // 现在改成 spawn `rt` 二进制并注入 RT_HOME。
+        "rtis_kb_worker.py",
     ];
     let audited_security_intel = [
         "build_nuclei_metadata_package.py",

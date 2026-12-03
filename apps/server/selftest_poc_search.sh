@@ -17,7 +17,7 @@ cleanup() {
   rm -rf "$WORK"
 }
 trap cleanup EXIT
-python3 integrations/rtis/curation/validate_overlay.py >/dev/null
+"$ROOT/target/debug/rtis-curate" validate-overlay >/dev/null
 sha256sum migrations/platform.db migrations/sources-snapshot/catalog.db integrations/rtis/knowledge.db integrations/rtis/curation/k_meta_overlay.json > "$WORK/sources.before"
 RP_PORT="$PORT" RP_AUTH_TOKEN="$TOKEN" \
 RP_CURATED_SEARCH_INDEX_DB="$WORK/curated-poc-search.db" \

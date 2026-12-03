@@ -70,7 +70,7 @@ pub use sources::registry::{
     generate_brief, ManifestIndex, ManifestMeta, RegistrySource, ToolBrief, ToolCard,
     BRIEF_TOKEN_SOFT_CAP, CARD_TOKEN_SOFT_CAP,
 };
-pub use sources::rtis::{RtisSource, RtisStatus, RTIS_SOURCE_ID, RTIS_TIMEOUT};
+pub use sources::rtis::{resolve_rt_bin, RtisSource, RtisStatus, RTIS_SOURCE_ID, RTIS_TIMEOUT};
 pub use sources::rulepack::{RuleEntry, RulePack, RulepackSource};
 pub use tokenizer::{
     available as tokenizer_available, count_tokens as tokenizer_count, mode as tokenizer_mode,
