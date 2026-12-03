@@ -236,7 +236,15 @@ fn main() {
     // digest 全 0」「二进制不存在」的工具照样 ACTIVE 出现在 tools/list 里。
     // 这里在服务对外可用之前对账一次：DB 有行、磁盘无 manifest → ORPHANED。
     // 失败不阻塞启动（对账是巡检，不是授权闸），只打 stderr。
-    if let Some(chan) = run_channel.as_ref() {
+    //
+    // 只在主库已存在时对账：`Pool::open(writable_file)` 对不存在的路径会
+    // **建一个空库**，而 `migrations/platform.db` 是 gitignore 的运行时数据，
+    // 干净 checkout 上没有它。凭空建出来会让「库不存在」与「库空」不再可区分
+    // —— `crates/mcp-server/tests/subtask_dispatch.rs` 正是靠
+    // `migrations/platform.db` 缺席来 SKIP 受控环境 e2e（该 worker 硬编码
+    // 只读打开 platform.db），空库一出现 SKIP 门失效，CI 就会去跑一个
+    // 需要 worker venv 的用例并失败。
+    if let Some(chan) = run_channel.as_ref().filter(|_| main_db.exists()) {
         match open_main_pool(&main_db) {
             Ok(pool) => {
                 match tool_registry::store::reconcile_manifests(&pool, &chan.manifest_dirs) {
