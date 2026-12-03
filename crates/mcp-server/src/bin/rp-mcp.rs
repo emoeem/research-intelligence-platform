@@ -187,23 +187,6 @@ fn main() {
                     .filter(|s| !s.trim().is_empty())
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("rip-data/workspaces")),
-                // P5-9d 修复面：nuclei 等容器工具的 template_ref 锚
-                // （rtis-poc:<id> → integrations/rtis/pocs/<slug>/poc.yaml）。
-                // 缺此根则 MCP 侧永远拿不到模板，nuclei 恒 FTL
-                // "no templates provided for scan"（MCP 通道原先不进
-                // verification-engine 的 template_path 分支）。
-                rtis_pocs_root: std::env::var("RP_RTIS_POCS_ROOT")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("integrations/rtis/pocs")),
-                // rtis knowledge.db（template_ref → poc.path 权威来源；
-                // 只读打开，MCP 通道不写知识库）。
-                rtis_kb_db: std::env::var("RP_RTIS_KB_DB")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("integrations/rtis/knowledge.db")),
                 runtime_node_id: std::env::var("RP_RUNTIME_NODE_ID")
                     .ok()
                     .filter(|s| !s.trim().is_empty())
