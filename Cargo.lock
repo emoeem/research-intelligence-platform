@@ -3140,6 +3140,7 @@ name = "rtis-kit"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "libc",
  "rand 0.8.8",
  "regex",
  "rtis-search",

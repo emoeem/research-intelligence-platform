@@ -9,6 +9,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+
 /// 一次子进程执行的原始结果。
 #[derive(Debug, Clone, Default)]
 pub struct Output {
@@ -57,6 +60,12 @@ pub fn run_with_input(
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
+    // 独立进程组：超时要连孙进程一起收。`sh -c "sleep 30"` 这类命令在部分
+    // shell 下不 exec，kill 只打死 sh，`sleep` 变成孤儿并继续持有 stdout/stderr
+    // 管道 —— 读线程 `join()` 就会一直等到它自然退出（CI 上实测 30.00s 才返回，
+    // 超时形同虚设）。成组 kill 才能真的提前返回。
+    #[cfg(unix)]
+    command.process_group(0);
 
     let mut child = command.spawn()?;
 
@@ -98,6 +107,13 @@ pub fn run_with_input(
             }
             None => {
                 if Instant::now() >= deadline {
+                    #[cfg(unix)]
+                    {
+                        // 负 pid = 整个进程组（见上方 process_group(0)）。
+                        unsafe {
+                            libc::kill(-(child.id() as i32), libc::SIGKILL);
+                        }
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     code = -1;
@@ -162,6 +178,26 @@ mod tests {
         assert!(!o.is_ok());
         // 必须真的提前返回，不能被 sleep 30 拖住。
         assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+    }
+
+    /// shell 不 exec 时必须连孙进程一起收：`sleep 30; true` 是复合命令，
+    /// `sh` 会 fork 出 `sleep` 并等它 —— 只 kill sh 的话 `sleep` 变成孤儿继续
+    /// 持有管道，读线程 join 会一直等（CI 上正是这条路径吃满 30s）。
+    #[test]
+    fn timeout_kills_grandchildren_too() {
+        let t0 = Instant::now();
+        let o = run(
+            &sh("sleep 30; true"),
+            Duration::from_millis(120),
+            None,
+        )
+        .unwrap();
+        assert!(o.timed_out);
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "孙进程没被收掉，等了 {:?}",
+            t0.elapsed()
+        );
     }
 
     #[test]

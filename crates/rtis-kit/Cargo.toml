@@ -16,6 +16,7 @@ serde_yaml_ng = { workspace = true }
 sha2 = { workspace = true }
 chrono = { workspace = true }
 rand = "=0.8.8"
+libc = "0.2"
 
 [[bin]]
 name = "rtis-eri"
