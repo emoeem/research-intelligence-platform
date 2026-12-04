@@ -30,6 +30,7 @@ members = [
     "crates/wsw-poc",
     "crates/document-router",
     "crates/report-engine",
+    "crates/knowledge-contracts",
     "tests",
 ]
 
@@ -159,6 +160,7 @@ tool-engine = { path = "crates/tool-engine" }
 # DI-1 ADR D1：文档域编排层（Router 只消费两 crate 公开面，不进 tool-engine
 # 内模块——层次倒挂否决项见 D1；成员条目进 lock 是常态事实，wsw-message 同款）。
 document-router = { path = "crates/document-router" }
+knowledge-contracts = { path = "crates/knowledge-contracts" }
 runtime-gateway = { path = "crates/runtime-gateway" }
 context-broker = { path = "crates/context-broker" }
 plugin-registry = { path = "crates/plugin-registry" }

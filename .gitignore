@@ -71,3 +71,6 @@ web/playwright-report/
 # 覆盖）；根层出现的是误跑 npx/vitest 落下的缓存目录（.vite/.vitest-cache），
 # 不属于任何交付物，不入库
 /node_modules/
+
+# agent worktrees（内嵌 git 仓库，不入主仓）
+.agents/
