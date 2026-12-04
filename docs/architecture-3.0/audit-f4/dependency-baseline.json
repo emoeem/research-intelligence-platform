@@ -57,14 +57,6 @@
       "owner": "研发",
       "deadline": "V-01 批次 B1",
       "note": "G-02：仅 bin/rp-report.rs:20-21 使用。批次 B1 把 intel-db 的 9 个 bin（3,544 行）搬到 L3/L4 组合 crate 即可消除，lib 不动。"
-    },
-    {
-      "edge": "resource-engine -> tool-registry",
-      "rule": "R-LAYER-DIR",
-      "disposition": "本期修复",
-      "owner": "研发",
-      "deadline": "本卡下游首个提交",
-      "note": "G-01：为 1 个哈希函数依赖整个 L2。修法=resource-engine 直用 sha2（workspace 已有 =0.10.9），删 tool-registry 依赖，改 sqlite.rs:376-378 五行为就地实现。修完必须 --update-baseline 把本行收口。"
     }
   ]
 }

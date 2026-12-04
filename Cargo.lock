@@ -3066,7 +3066,7 @@ dependencies = [
  "domain",
  "serde",
  "serde_json",
- "tool-registry",
+ "sha2 0.10.9",
 ]
 
 [[package]]

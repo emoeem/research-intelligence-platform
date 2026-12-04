@@ -10,6 +10,7 @@ use crate::tokenizer::{expand_keywords, keyword_hits, tokenize};
 use crate::weights::{KEYWORD_COVER_BOOST, KEYWORD_WEIGHT, QUALITY_WEIGHT};
 use database::{rusqlite, DbResult, Pool};
 use domain::{GovernanceStatus, LifecycleStatus, QualityGrade, Resource, ResourceId};
+use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 
 const RESOURCE_COLUMNS: &str = "resource_id, identity, canonical_url, resource_type, name, \
@@ -372,9 +373,14 @@ fn row_to_citation_evidence(r: &rusqlite::Row<'_>) -> rusqlite::Result<CitationE
     })
 }
 
-/// sha256 hex（tool-registry::hash 复用，与 workspace 哈希口径一致）。
+/// sha256 hex（就地实现，行为与 workspace 统一口径 tool-registry::hash 一致）。
 fn sha256_hex(data: &[u8]) -> String {
-    tool_registry::hash::sha256_hex(data)
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
 }
 
 impl ResourceRepository for SqliteResourceRepository {
