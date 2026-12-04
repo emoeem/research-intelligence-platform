@@ -8,8 +8,9 @@
 //! - [`Registry`]：九条串接的门面（静态校验 → secrets 校验 → 版本可比 → 落库）
 //!
 //! 依赖方向（MODULE_BOUNDARIES §8.1 纪律）：database + domain + serde_json +
-//! jsonschema（draft 2020-12 校验，复用维护中的成熟实现）+ sha2（content_hash），
-//! 不依赖任何 engine crate。
+//! jsonschema（draft 2020-12 校验，复用维护中的成熟实现），
+//! 不依赖任何 engine crate。sha256 全仓唯一实现见 [`database::hash::sha256_hex`]，
+//! 本 crate 的 [`hash::sha256_hex`] 为薄转发出口。
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

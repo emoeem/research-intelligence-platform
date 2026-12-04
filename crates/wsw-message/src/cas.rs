@@ -17,7 +17,6 @@
 
 use crate::types::CaptureFidelity;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -91,17 +90,10 @@ impl From<std::io::Error> for CasError {
 }
 
 /// 字节 sha256 小写 hex（005 迁移 artifact.sha256 口径；解析/测试共用）。
+///
+/// 全仓唯一实现转发到 [`database::hash::sha256_hex`]（手写 `hex_lower` 已删除）。
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex_lower(&Sha256::digest(bytes))
-}
-
-/// 字节 → 小写 hex（无 hex crate 依赖，手写编码仅此一处）。
-fn hex_lower(digest: &[u8]) -> String {
-    let mut out = String::with_capacity(digest.len() * 2);
-    for b in digest {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+    database::hash::sha256_hex(bytes)
 }
 
 /// sha256 形状校验（64 字符小写 hex）。

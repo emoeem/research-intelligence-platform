@@ -3066,7 +3066,6 @@ dependencies = [
  "domain",
  "serde",
  "serde_json",
- "tool-registry",
 ]
 
 [[package]]
@@ -4143,7 +4142,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4952,7 +4950,6 @@ dependencies = [
  "httparse",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tool-engine",
 ]
 

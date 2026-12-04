@@ -6,19 +6,14 @@
 //! 复用优先裁决（P1-4 复核）：原为按 FIPS 180-4 手写实现（当时 vendor
 //! 锁定集内无 sha crate），按工作区复用优先纪律替换为 RustCrypto
 //! `sha2` 0.10 稳定线；标准测试向量保留，锁定行为与旧实现一致。
-
-use sha2::{Digest, Sha256};
+//!
+//! 2026-12-04 统一：全仓唯一字节哈希实现在 [`database::hash::sha256_hex`]，
+//! 本函数改为薄转发，`hash` 模块出口保持不动（~100 处调用方零改动）。
+//! 标准测试向量保留在此，锁定向 database 转发后行为不变。
 
 /// 计算输入字节的 SHA-256，返回小写 hex（64 字符）。
 pub fn sha256_hex(data: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(data);
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    database::hash::sha256_hex(data)
 }
 
 #[cfg(test)]

@@ -19,8 +19,6 @@ serde_json = { workspace = true }
 # jsonschema 只镜像到 0.56.0（上游 0.61 镜像滞后），lock/ld vendor 与镜像
 # 两条解析路径保持一致。
 jsonschema = { version = "0.56", default-features = false }
-# SHA-256（content_hash，2.5 第 9 条）：复用 RustCrypto 稳定线实现。
-sha2 = "0.10"
 serde_yaml_ng = { workspace = true }
 
 [[bin]]

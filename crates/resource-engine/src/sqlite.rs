@@ -372,9 +372,9 @@ fn row_to_citation_evidence(r: &rusqlite::Row<'_>) -> rusqlite::Result<CitationE
     })
 }
 
-/// sha256 hex（tool-registry::hash 复用，与 workspace 哈希口径一致）。
+/// sha256 hex（全仓唯一实现转发到 `database::hash`，与 workspace 哈希口径一致）。
 fn sha256_hex(data: &[u8]) -> String {
-    tool_registry::hash::sha256_hex(data)
+    database::hash::sha256_hex(data)
 }
 
 impl ResourceRepository for SqliteResourceRepository {

@@ -1,0 +1,48 @@
+//! SHA-256 字节哈希（64 位小写 hex）。
+//!
+//! 全仓单一实现：`sha256_hex` 是「内容哈希」的唯一口径，所有 crate 的
+//! `sha256_hex`（tool-registry / intel-db / wsw-message / resource-engine）
+//! 均转发到本函数，消除多份手写 hex 编码轮子。
+//!
+//! 口径（复用优先）：sha2（RustCrypto 0.10 稳定线，vendor 已锁定）+
+//! data-encoding HEXLOWER（小写 hex，与 [`backup::sha256_file`] 同款编码器），
+//! 输出 64 字符小写 hex，与 python3 `hashlib.sha256(...).hexdigest()` 等价。
+
+use sha2::{Digest, Sha256};
+
+/// 计算输入字节的 SHA-256，返回小写 hex（64 字符）。
+pub fn sha256_hex(data: &[u8]) -> String {
+    data_encoding::HEXLOWER.encode(&Sha256::digest(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fips_180_4_vectors() {
+        // 与 tool-registry/src/hash.rs 历史测试向量锁定一致（迁移后行为不变）。
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+    }
+
+    #[test]
+    fn long_input_matches_known_vector() {
+        // 一百万个 'a'（期望值经 python3 hashlib.sha256 独立实证）。
+        let data = vec![b'a'; 1_000_000];
+        assert_eq!(
+            sha256_hex(&data),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+}

@@ -772,8 +772,7 @@ fn is_sha256(value: &str) -> bool {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
+    database::hash::sha256_hex(bytes)
 }
 
 #[cfg(test)]

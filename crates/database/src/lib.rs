@@ -12,10 +12,12 @@
 
 pub mod backup;
 pub mod error;
+pub mod hash;
 pub mod migrate;
 pub mod pool;
 pub mod retention;
 
+pub use hash::sha256_hex;
 pub use backup::{
     backup_to_archive, restore_from_archive, verify_archive, BackupManifest, BackupReport,
     RestoreReport, ARCHIVE_FORMAT_VERSION, DB_MEMBER, MANIFEST_MEMBER,

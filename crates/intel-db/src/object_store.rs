@@ -5,7 +5,6 @@
 //! （完整性自证，12-STORAGE 第五节）。
 
 use crate::{IntelError, IntelResult};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// 存取结果（put 返回）。
@@ -31,11 +30,9 @@ pub trait ObjectStore: Send + Sync {
     fn delete(&self, storage_uri: &str) -> IntelResult<()>;
 }
 
-/// sha256 hex（本 crate 通用）。
+/// sha256 hex（本 crate 通用；全仓唯一实现转发到 [`database::hash::sha256_hex`]）。
 pub fn sha256_hex(content: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(content);
-    format!("{:x}", hasher.finalize())
+    database::hash::sha256_hex(content)
 }
 
 /// cas:// URI 解析（非法形态拒绝）。
