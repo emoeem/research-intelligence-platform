@@ -20,7 +20,7 @@
 //!
 //! 红线：本模块不批准任何东西、不生成分数、不把缺失字段补成通过状态。
 
-use crate::{new_entity_id, IntelError, IntelResult, PgPool};
+use intel_db::{new_entity_id, IntelError, IntelResult, PgPool};
 use research_engine::reproducibility::{
     assess_manifest, ReproducibilityAssessment, ReproducibilityState, ResearchRunManifest,
     RetrievedDocument,
@@ -106,7 +106,7 @@ pub struct CaptureOutcome {
     /// 采集器从数据库证明的事实（供调用方核对来源）。
     pub facts: CapturedFacts,
     /// 本次采集实际用到的执行期钉定（None = 该 run 没有 pin 记录）。
-    pub pins: Option<crate::run_pins::RunPins>,
+    pub pins: Option<intel_db::run_pins::RunPins>,
     /// 每个钉定字段的来源：`pin`（执行期记录）/ `argument`（调用方传参）/
     /// `derived`（从数据库现算）/ `absent`（真的没有）。
     pub field_sources: BTreeMap<String, &'static str>,
@@ -197,9 +197,9 @@ pub fn capture_manifest(
 
     // 执行期钉定优先于调用方传参：命令行上写什么都可以，只有 pins 是执行时
     // 落下的。缺 pins 时才退回参数，两者都没有就留空（并进 missing_fields）。
-    let pins = crate::run_pins::latest_pins(pool, &identity.run_id)?;
-    let derived_snapshot = crate::run_pins::compute_knowledge_snapshot_digest(pool)?;
-    let derived_index = crate::run_pins::detect_retrieval_index_version(pool)?;
+    let pins = intel_db::run_pins::latest_pins(pool, &identity.run_id)?;
+    let derived_snapshot = intel_db::run_pins::compute_knowledge_snapshot_digest(pool)?;
+    let derived_index = intel_db::run_pins::detect_retrieval_index_version(pool)?;
     let mut field_sources: BTreeMap<String, &'static str> = BTreeMap::new();
     // 三态合一：pin > argument > derived > absent。派生值只在两者皆空时使用，
     // 因为它是「当前语料」而不是「执行时语料」——这一点必须在来源里可见。

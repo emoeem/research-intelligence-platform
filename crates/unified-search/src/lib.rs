@@ -8,10 +8,8 @@
 //! 既有 FTS 面，RTIS 对账零回归红线不触碰）。RRF 常数与 intel-db::search
 //! 一致（k=60）。
 
-use intel_db::{
-    search::{self as pg_search, SearchFilters as PgFilters, SearchHit as PgHit},
-    IntelResult,
-};
+use intel_db::IntelResult;
+use knowledge_orchestrator::search::{self as pg_search, SearchFilters as PgFilters, SearchHit as PgHit};
 use search_engine::model::{SearchFilters as SqliteFilters, SearchQuery as SqliteQuery};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -57,7 +55,7 @@ pub struct UnifiedSearch<'a> {
     /// SQLite 索引库池（search-engine FTS 面；可重建派生物）。
     pub sqlite_pool: &'a database::Pool,
     /// PG 嵌入容器配置（向量面查询向量推理）。
-    pub embed_config: &'a intel_db::embed_worker::EmbedWorkerConfig,
+    pub embed_config: &'a knowledge_orchestrator::embed_worker::EmbedWorkerConfig,
     pub workspace_id: String,
     pub knowledge_type: Option<domain::kcard::KnowledgeType>,
     pub approved_only: bool,
@@ -432,7 +430,7 @@ pub fn unified_search(input: &UnifiedSearch<'_>, query: &str) -> IntelResult<Uni
         &pg_filters,
         query,
         input.limit,
-        intel_db::search::DEFAULT_MMR_LAMBDA,
+        knowledge_orchestrator::search::DEFAULT_MMR_LAMBDA,
     )?
     .into_iter()
     .map(|h: PgHit| {

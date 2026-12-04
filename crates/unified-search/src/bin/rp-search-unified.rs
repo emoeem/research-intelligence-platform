@@ -88,7 +88,7 @@ fn main() {
     .ok();
 
     // PG 嵌入容器配置（查询向量本地推理；绝对化与治理扫描面同口径）。
-    let mut embed_cfg = intel_db::embed_worker::EmbedWorkerConfig::default();
+    let mut embed_cfg = knowledge_orchestrator::embed_worker::EmbedWorkerConfig::default();
     if let Some(p) = opt("run-db") {
         embed_cfg.run_db = std::path::PathBuf::from(p);
     }

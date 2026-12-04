@@ -10,6 +10,7 @@ description = "RIP3 统一检索归并面（P4-2）：SQLite 运营核知识面 
 [dependencies]
 domain = { workspace = true }
 intel-db = { workspace = true }
+knowledge-orchestrator = { workspace = true }
 search-engine = { workspace = true }
 database = { workspace = true }
 serde = { workspace = true }

@@ -13,7 +13,7 @@
 //! 反模式（本测试刻意断言其不存在）：把「有没有引用」当「内容对不对」。这里
 //! 比对的是摘要，不是语义正确性；`result_comparison` 只回答产物是否逐字节一致。
 
-use intel_db::run_manifest::{
+use knowledge_orchestrator::run_manifest::{
     capture_manifest, load_manifest, output_diff, plan_replay, record_replay, seal_manifest,
     CaptureIdentity, ReplayAttempt, RunEnvironment,
 };

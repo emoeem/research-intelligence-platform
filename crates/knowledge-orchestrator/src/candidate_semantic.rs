@@ -1,7 +1,7 @@
 //! Review-only similarity suggestions for bounded static ingestion metadata.
 
 use crate::embed_worker::{EmbedWorkerConfig, EmbedWorkerProvider};
-use crate::{IntelError, IntelResult, PgPool};
+use intel_db::{IntelError, IntelResult, PgPool};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -133,7 +133,7 @@ pub fn scan_candidates(
             "workspace_id must contain 1..=200 bytes".to_string(),
         ));
     }
-    if !crate::ingestion::valid_source_id(ingestion_id, "ing-") {
+    if !intel_db::ingestion::valid_source_id(ingestion_id, "ing-") {
         return Err(IntelError::Invalid("ingestion_id is invalid".to_string()));
     }
     if !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) || threshold == 0.0 {

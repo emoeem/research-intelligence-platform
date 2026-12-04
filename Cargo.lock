@@ -1643,7 +1643,6 @@ name = "intel-db"
 version = "0.2.0"
 dependencies = [
  "database",
- "document-router",
  "domain",
  "pgvector",
  "postgres",
@@ -1651,16 +1650,10 @@ dependencies = [
  "r2d2_postgres",
  "refinery",
  "regex",
- "report-engine",
- "research-engine",
- "runtime-gateway",
  "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
- "tool-engine",
- "tool-registry",
- "verification-engine",
 ]
 
 [[package]]
@@ -1829,6 +1822,30 @@ dependencies = [
  "num-traits",
  "serde_json",
  "zmij",
+]
+
+[[package]]
+name = "knowledge-orchestrator"
+version = "0.2.0"
+dependencies = [
+ "database",
+ "document-router",
+ "domain",
+ "intel-db",
+ "pgvector",
+ "postgres",
+ "r2d2",
+ "r2d2_postgres",
+ "report-engine",
+ "research-engine",
+ "runtime-gateway",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "tool-engine",
+ "tool-registry",
+ "verification-engine",
 ]
 
 [[package]]
@@ -4373,6 +4390,7 @@ dependencies = [
  "database",
  "domain",
  "intel-db",
+ "knowledge-orchestrator",
  "search-engine",
  "serde",
  "serde_json",

@@ -10,7 +10,7 @@
 
 use domain::kcard::{KnowledgeType, SourceTrust, VerificationStatus};
 use intel_db::card_repo::{self, CardInput};
-use intel_db::embed_worker::{self, EmbedWorkerConfig};
+use knowledge_orchestrator::embed_worker::{self, EmbedWorkerConfig};
 use intel_db::{open_pool, run_migrations, PgConfig};
 use std::path::PathBuf;
 

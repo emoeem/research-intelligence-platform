@@ -9,8 +9,8 @@
 
 use domain::kcard::{KnowledgeType, ReviewStatus, RiskFlag, SourceTrust, VerificationStatus};
 use intel_db::card_repo::{self, CardInput};
-use intel_db::embed_worker::EmbedWorkerConfig;
-use intel_db::search::{self, SearchFilters};
+use knowledge_orchestrator::embed_worker::EmbedWorkerConfig;
+use knowledge_orchestrator::search::{self, SearchFilters};
 use intel_db::{open_pool, run_migrations, PgConfig};
 
 fn skip_unless_pg() -> Option<r2d2::Pool<r2d2_postgres::PostgresConnectionManager<postgres::NoTls>>>
@@ -144,7 +144,7 @@ fn unified_search_bm25_vector_hybrid_with_prefilters() {
         workspace_root: repo_root.join("rip-data/parse/test-ws"),
         ..Default::default()
     };
-    let embedded = intel_db::embed_worker::embed_cards(&pool, "ws-p4", &cfg).unwrap();
+    let embedded = knowledge_orchestrator::embed_worker::embed_cards(&pool, "ws-p4", &cfg).unwrap();
     assert_eq!(embedded.embedded, 4, "四卡补向量");
     let filters = SearchFilters::new("ws-p4");
     // 1. BM25：词面命中 SQL 主题批准卡。
@@ -270,7 +270,7 @@ fn rerank_search_reorders_hybrid_candidates() {
         workspace_root: repo_root.join("rip-data/parse/test-ws"),
         ..Default::default()
     };
-    let embedded = intel_db::embed_worker::embed_cards(&pool, "ws-p4-rerank", &cfg).unwrap();
+    let embedded = knowledge_orchestrator::embed_worker::embed_cards(&pool, "ws-p4-rerank", &cfg).unwrap();
     assert!(embedded.embedded >= 3, "rerank 测试三卡补向量");
 
     // rerank 前：hybrid 检索（RRF 融合排序，词面/语义无关卡可能混入前列）。

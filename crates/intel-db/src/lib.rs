@@ -18,23 +18,16 @@
 //! 事务 + checksum（12-STORAGE 第三节纪律）。
 
 pub mod batch_review;
-pub mod bench;
-pub mod candidate_semantic;
 pub mod card_repo;
 pub mod commit;
 pub mod document_repo;
-pub mod embed_worker;
-pub mod gov_worker;
 pub mod ingestion;
 pub mod ir;
 pub mod knowledge_graph;
 pub mod maintenance;
 pub mod object_store;
-pub mod parser;
 pub mod report_repo;
-pub mod run_manifest;
 pub mod run_pins;
-pub mod search;
 pub mod search_cache;
 
 use r2d2::Pool;

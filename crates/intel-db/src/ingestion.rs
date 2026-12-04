@@ -171,7 +171,7 @@ fn validate_request(request: &KnowledgeIngestionRequest) -> IntelResult<String> 
     Ok(format!("{digest:x}"))
 }
 
-pub(crate) fn valid_source_id(value: &str, prefix: &str) -> bool {
+pub fn valid_source_id(value: &str, prefix: &str) -> bool {
     let suffix = value.strip_prefix(prefix).unwrap_or_default();
     !suffix.is_empty()
         && value.len() <= 200

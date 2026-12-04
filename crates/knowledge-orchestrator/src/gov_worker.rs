@@ -6,8 +6,8 @@
 //! 与 parser.rs 的分工：parser 面携带输入文件与 staging 资产；本面为纯内联
 //! 计算（卡片文本进 items，候选对回内存），无输入文件与产物拷出。
 
-use crate::card_repo;
-use crate::{IntelError, IntelResult, PgPool};
+use intel_db::card_repo;
+use intel_db::{IntelError, IntelResult, PgPool};
 use domain::kcard::{KnowledgeCardId, RelationType};
 use domain::{NodeHealth, RuntimeNode, ToolRunStatus};
 use serde_json::{json, Value};
@@ -200,8 +200,8 @@ impl GovWorkerProvider {
         let request = json!({
             "protocol_version": "1",
             "tool_id": TOOL_MINHASH,
-            "run_id": crate::new_entity_id("rn-"),
-            "submit_key": format!("p3-{}", crate::new_entity_id("k")),
+            "run_id": intel_db::new_entity_id("rn-"),
+            "submit_key": format!("p3-{}", intel_db::new_entity_id("k")),
             "input": input,
             "workspace_id": "ws-governance",
             "budget": {

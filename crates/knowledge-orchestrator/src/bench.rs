@@ -9,7 +9,7 @@
 
 use crate::embed_worker::EmbedWorkerConfig;
 use crate::search::{self, RerankWorkerConfig, SearchFilters};
-use crate::{IntelResult, PgPool};
+use intel_db::{IntelResult, PgPool};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::time::Instant;

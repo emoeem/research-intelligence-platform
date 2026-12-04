@@ -523,20 +523,20 @@ fn parsed_document_ingestion_maps_identifiers_to_evidence_and_review_ledger() {
         .unwrap_or(false);
     if embed_available {
         let temp_root = SemanticTempDir::new();
-        let embed_config = intel_db::embed_worker::EmbedWorkerConfig {
+        let embed_config = knowledge_orchestrator::embed_worker::EmbedWorkerConfig {
             run_db: temp_root.path().join("ops.db"),
             sqlite_migrations_dir: repo_root.join("migrations"),
             manifest_dir: repo_root.join("containerfiles/rip-embed"),
             workspace_root: temp_root.path().join("ws"),
             ..Default::default()
         };
-        let unavailable_config = intel_db::embed_worker::EmbedWorkerConfig {
+        let unavailable_config = knowledge_orchestrator::embed_worker::EmbedWorkerConfig {
             run_db: temp_root.path().join("unavailable-ops.db"),
             manifest_dir: temp_root.path().join("missing-manifest"),
             workspace_root: temp_root.path().join("unavailable-ws"),
             ..embed_config.clone()
         };
-        let unavailable = intel_db::candidate_semantic::scan_candidates(
+        let unavailable = knowledge_orchestrator::candidate_semantic::scan_candidates(
             &pool,
             &workspace,
             &result.ingestion_id,
@@ -561,7 +561,7 @@ fn parsed_document_ingestion_maps_identifiers_to_evidence_and_review_ledger() {
         );
         drop(conn);
 
-        let semantic_outcome = intel_db::candidate_semantic::scan_candidates(
+        let semantic_outcome = knowledge_orchestrator::candidate_semantic::scan_candidates(
             &pool,
             &workspace,
             &result.ingestion_id,
@@ -617,7 +617,7 @@ fn parsed_document_ingestion_maps_identifiers_to_evidence_and_review_ledger() {
         )
         .unwrap();
         drop(conn);
-        let persistence_failure = intel_db::candidate_semantic::scan_candidates(
+        let persistence_failure = knowledge_orchestrator::candidate_semantic::scan_candidates(
             &pool,
             &workspace,
             &result.ingestion_id,
@@ -687,7 +687,7 @@ fn parsed_document_ingestion_maps_identifiers_to_evidence_and_review_ledger() {
             assert_eq!(suggestion["review_only"], true);
         }
 
-        let repeated = intel_db::candidate_semantic::scan_candidates(
+        let repeated = knowledge_orchestrator::candidate_semantic::scan_candidates(
             &pool,
             &workspace,
             &result.ingestion_id,
@@ -1036,7 +1036,7 @@ fn container_parse_end_to_end() {
     )
     .unwrap();
 
-    let cfg = intel_db::parser::ParserProviderConfig {
+    let cfg = knowledge_orchestrator::parser::ParserProviderConfig {
         run_db: repo_root.join("rip-data/parse/test-ops.db"),
         sqlite_migrations_dir: repo_root.join("migrations"),
         manifest_dir: repo_root.join("containerfiles/rip-parser"),
@@ -1044,13 +1044,13 @@ fn container_parse_end_to_end() {
         staging_root: repo_root.join("rip-data/parse/test-staging"),
         ..Default::default()
     };
-    let provider = intel_db::parser::PodmanParserProvider::new(cfg);
-    let parser: &dyn intel_db::parser::DocumentParser = &provider;
+    let provider = knowledge_orchestrator::parser::PodmanParserProvider::new(cfg);
+    let parser: &dyn knowledge_orchestrator::parser::DocumentParser = &provider;
     let detect = parser.detect(&md_path).expect("detect");
     assert_eq!(detect.format, "markdown");
     assert_eq!(
-        intel_db::parser::route_parse(&detect.format),
-        Some(intel_db::parser::TOOL_PARSE)
+        knowledge_orchestrator::parser::route_parse(&detect.format),
+        Some(knowledge_orchestrator::parser::TOOL_PARSE)
     );
     let parsed = parser.parse(&md_path).expect("parse");
     assert!(parsed.ir.blocks.len() >= 2, "MD 样本至少产出标题+段落");

@@ -1,0 +1,54 @@
+[package]
+name = "knowledge-orchestrator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+# 仓储/领域面（intel-db 拆出的纯存储层）：拿 PgPool/PgConfig/IntelError/
+# IntelResult/new_entity_id/card_repo/ingestion/ir/run_pins/search_cache。
+# 依赖方向单向：knowledge-orchestrator → intel-db → database/domain。
+intel-db = { workspace = true }
+domain = { workspace = true }
+database = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+postgres = { workspace = true }
+r2d2 = { workspace = true }
+r2d2_postgres = { workspace = true }
+sha2 = { workspace = true }
+pgvector = { workspace = true }
+# 编排面真正依赖的上层引擎（ADR-0003 裁决 3：容器派发复用既有
+# tool-engine/Gateway 面；IR 校验复用 tool_registry::jsonschema_lite）。
+tool-engine = { workspace = true }
+tool-registry = { workspace = true }
+runtime-gateway = { workspace = true }
+document-router = { workspace = true }
+# P5 可复现面：ResearchRunManifest 契约单一来源在 research-engine。
+research-engine = { path = "../research-engine" }
+# rp-report CLI 组合 P5 计划/Evidence 与冻结 Report IR。
+verification-engine = { path = "../verification-engine" }
+report-engine = { path = "../report-engine" }
+
+[[bin]]
+name = "rp-kc"
+path = "src/bin/rp-kc.rs"
+
+[[bin]]
+name = "rp-ingest"
+path = "src/bin/rp-ingest.rs"
+
+[[bin]]
+name = "rp-manifest"
+path = "src/bin/rp-manifest.rs"
+
+[[bin]]
+name = "rp-report"
+path = "src/bin/rp-report.rs"
+
+[[bin]]
+name = "rp-doc"
+path = "src/bin/rp-doc.rs"

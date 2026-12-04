@@ -154,8 +154,8 @@ fn main() {
     drop(conn);
 
     if let Some((ingestion_id, workspace_id, threshold, top_k)) = semantic_args {
-        let config = intel_db::embed_worker::EmbedWorkerConfig::default();
-        let outcome = intel_db::candidate_semantic::scan_candidates(
+        let config = knowledge_orchestrator::embed_worker::EmbedWorkerConfig::default();
+        let outcome = knowledge_orchestrator::candidate_semantic::scan_candidates(
             &pool,
             &workspace_id,
             &ingestion_id,

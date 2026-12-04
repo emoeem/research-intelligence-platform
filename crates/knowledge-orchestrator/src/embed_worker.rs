@@ -8,8 +8,8 @@
 //! execute_container_via_engine），容器族拆分：rip-gov（datasketch 词法面）
 //! vs rip-embed（ONNX 语义面），异构依赖分族。
 
-use crate::card_repo;
-use crate::{IntelError, IntelResult, PgPool};
+use intel_db::card_repo;
+use intel_db::{IntelError, IntelResult, PgPool};
 use domain::kcard::{KnowledgeCardId, RelationType};
 use domain::{NodeHealth, RuntimeNode, ToolRunStatus};
 use serde_json::{json, Value};
@@ -225,8 +225,8 @@ impl EmbedWorkerProvider {
         let request = json!({
             "protocol_version": "1",
             "tool_id": TOOL_EMBED,
-            "run_id": crate::new_entity_id("rn-"),
-            "submit_key": format!("p3-{}", crate::new_entity_id("k")),
+            "run_id": intel_db::new_entity_id("rn-"),
+            "submit_key": format!("p3-{}", intel_db::new_entity_id("k")),
             "input": input,
             "workspace_id": "ws-governance",
             "budget": {
@@ -318,7 +318,7 @@ impl EmbedWorkerProvider {
                 .as_mut()
                 .ok_or_else(|| ParserErr("stdin closed".to_string()))?;
             let request = json!({
-                "run_id": crate::new_entity_id("rn-host-"),
+                "run_id": intel_db::new_entity_id("rn-host-"),
                 "input": input,
             });
             use std::io::Write;

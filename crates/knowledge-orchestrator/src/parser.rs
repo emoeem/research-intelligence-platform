@@ -20,11 +20,11 @@
 //! Docling，epub 走 PyMuPDF，markdown/txt/code 走 native_markdown，由容器
 //! 内部路由并如实记录 parser_metadata.parser）；ocr 兜底 → rip.parser.ocr。
 
-use crate::ir::{
+use intel_db::ir::{
     Block, BlockSource, DocumentIr, DocumentMetadata, ExtractionQuality, ParserMetadata,
     QualityCheck, SourceMapping, Structure, StructureNode,
 };
-use crate::IntelError;
+use intel_db::IntelError;
 use domain::{NodeHealth, RuntimeNode, ToolRunStatus};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -301,8 +301,8 @@ impl PodmanParserProvider {
         let request = json!({
             "protocol_version": "1",
             "tool_id": tool_id,
-            "run_id": crate::new_entity_id("rn-"),
-            "submit_key": format!("p2-{}", crate::new_entity_id("k")),
+            "run_id": intel_db::new_entity_id("rn-"),
+            "submit_key": format!("p2-{}", intel_db::new_entity_id("k")),
             "input": input,
             "workspace_id": "ws-parser",
             "budget": {
@@ -1253,7 +1253,7 @@ mod tests {
         assert_eq!(outcome.ir.document_metadata.document_id, "doc-host");
         assert_eq!(outcome.ir.blocks.len(), 2);
         assert_eq!(outcome.ir.parser_metadata.device.as_deref(), Some("host"));
-        crate::ir::validate_ir(&outcome.ir, &outcome.raw).expect("host text IR validates");
+        intel_db::ir::validate_ir(&outcome.ir, &outcome.raw).expect("host text IR validates");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1304,7 +1304,7 @@ mod tests {
                 .join(name);
             match provider.parse(&input) {
                 Ok(outcome) => {
-                    crate::ir::validate_ir(&outcome.ir, &outcome.raw)
+                    intel_db::ir::validate_ir(&outcome.ir, &outcome.raw)
                         .expect("real host IR validates");
                     assert_eq!(outcome.ir.document_metadata.content_sha256.len(), 64);
                     assert!(!outcome
@@ -1323,7 +1323,7 @@ mod tests {
         let ocr: &dyn OCRProvider = &provider;
         match ocr.ocr(&image, "eng") {
             Ok(image_outcome) => {
-                crate::ir::validate_ir(&image_outcome.ir, &image_outcome.raw)
+                intel_db::ir::validate_ir(&image_outcome.ir, &image_outcome.raw)
                     .expect("host OCR IR validates");
             }
             Err(error) if error.0.contains("NATIVE_IDENTITY_MISMATCH") => {

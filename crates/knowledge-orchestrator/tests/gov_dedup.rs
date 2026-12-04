@@ -9,7 +9,7 @@
 
 use domain::kcard::{KnowledgeType, SourceTrust, VerificationStatus};
 use intel_db::card_repo::{self, CardInput};
-use intel_db::gov_worker::{self, GovWorkerConfig};
+use knowledge_orchestrator::gov_worker::{self, GovWorkerConfig};
 use intel_db::{open_pool, run_migrations, PgConfig};
 
 fn skip_unless_pg() -> Option<r2d2::Pool<r2d2_postgres::PostgresConnectionManager<postgres::NoTls>>>

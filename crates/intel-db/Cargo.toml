@@ -19,25 +19,10 @@ serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
 sha2 = "0.10"
 regex = "=1.13.1"
-# P2-1 解析面（ADR-0003 裁决 3）：容器派发复用既有 tool-engine/Gateway 面；
-# IR 校验复用 tool_registry::jsonschema_lite（Tool Contract 同校验器）。
-tool-engine = { workspace = true }
-tool-registry = { workspace = true }
-runtime-gateway = { workspace = true }
-document-router = { workspace = true }
-# Report IR v1 is validated by its single-source schema before feedback ingestion.
-report-engine = { path = "../report-engine" }
-# P5 可复现面：ResearchRunManifest 契约与确定性完备性评估的**单一来源**在本
-# crate（research-engine::reproducibility），持久化与采集在 intel-db。
-# 依赖方向单向：research-engine 只依赖 domain/serde/jsonschema/sha2，不依赖
-# 任何存储 crate，故 intel-db → research-engine 不构成回路（Cargo 已验）。
-research-engine = { path = "../research-engine" }
-# The report CLI composes P5 plan/Evidence records with the frozen Report IR.
-verification-engine = { path = "../verification-engine" }
-
-[[bin]]
-name = "rp-kc"
-path = "src/bin/rp-kc.rs"
+# item1 V-01 拆分：反向依赖 7 上层引擎已全部移入 knowledge-orchestrator。
+# 本 crate 只做纯存储/领域面（card_repo/document_repo/report_repo/commit/
+# object_store/run_pins/search_cache/ingestion/knowledge_graph/ir/maintenance/
+# batch_review），依赖方向单向：intel-db → database/domain，零上层引擎。
 
 [[bin]]
 name = "rp-skill-map"
@@ -55,14 +40,3 @@ path = "src/bin/rp-batch-review.rs"
 name = "rp-db-migrate"
 path = "src/bin/rp-db-migrate.rs"
 
-[[bin]]
-name = "rp-ingest"
-path = "src/bin/rp-ingest.rs"
-
-[[bin]]
-name = "rp-manifest"
-path = "src/bin/rp-manifest.rs"
-
-[[bin]]
-name = "rp-report"
-path = "src/bin/rp-report.rs"

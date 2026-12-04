@@ -14,7 +14,7 @@ use intel_db::commit;
 use intel_db::document_repo::{self, ImportInput};
 use intel_db::ir::DocumentIr;
 use intel_db::object_store::LocalFsStore;
-use intel_db::parser::{
+use knowledge_orchestrator::parser::{
     DocumentParser, HostParserProvider, ParserProviderConfig, PodmanParserProvider,
 };
 use intel_db::{health, run_migrations, IntelError, IntelResult, PgConfig};
@@ -257,7 +257,7 @@ fn parse_command(
     let outcome = if args.flags.contains_key("container") {
         let provider = PodmanParserProvider::new(cfg);
         if args.flags.contains_key("ocr") {
-            let ocr: &dyn intel_db::parser::OCRProvider = &provider;
+            let ocr: &dyn knowledge_orchestrator::parser::OCRProvider = &provider;
             ocr.ocr(&input_path, "eng+chi_sim")?
         } else {
             let parser: &dyn DocumentParser = &provider;
@@ -266,7 +266,7 @@ fn parse_command(
     } else {
         let provider = HostParserProvider::new(cfg);
         if args.flags.contains_key("ocr") {
-            let ocr: &dyn intel_db::parser::OCRProvider = &provider;
+            let ocr: &dyn knowledge_orchestrator::parser::OCRProvider = &provider;
             ocr.ocr(&input_path, "eng+chi_sim")?
         } else {
             let parser: &dyn DocumentParser = &provider;

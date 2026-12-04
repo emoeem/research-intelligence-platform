@@ -9,7 +9,7 @@
 //! 统一 Search API 归并」）随 P4-2 批（独立薄 crate，不破 intel-db 边界）。
 
 use crate::embed_worker::{EmbedWorkerConfig, EmbedWorkerProvider};
-use crate::{IntelError, IntelResult, PgPool};
+use intel_db::{IntelError, IntelResult, PgPool};
 use domain::kcard::KnowledgeType;
 use domain::{NodeHealth, RuntimeNode, ToolRunStatus};
 use serde_json::{json, Value};
@@ -165,10 +165,10 @@ pub fn vector_search(
     limit: u32,
 ) -> IntelResult<Vec<SearchHit>> {
     let model_fp = config.manifest_dir.display().to_string();
-    let cache = crate::search_cache::SearchCache::open_default()
+    let cache = intel_db::search_cache::SearchCache::open_default()
         .ok()
         .map(|c| {
-            let k = crate::search_cache::cache_key(
+            let k = intel_db::search_cache::cache_key(
                 "query-vector",
                 "query",
                 &model_fp,
@@ -184,7 +184,7 @@ pub fn vector_search(
                 k,
                 &model_fp,
                 "embed-query-v1",
-                crate::search_cache::TTL_QUERY_VECTOR,
+                intel_db::search_cache::TTL_QUERY_VECTOR,
             )
         })
         .and_then(|payload| serde_json::from_str::<Vec<f32>>(&payload).ok())
@@ -345,7 +345,7 @@ pub fn hybrid_search(
     limit: u32,
     mmr_lambda: f32,
 ) -> IntelResult<Vec<SearchHit>> {
-    let cache = crate::search_cache::SearchCache::open_default().ok();
+    let cache = intel_db::search_cache::SearchCache::open_default().ok();
     let gov_fp = governance_fingerprint(pool, &filters.workspace_id).unwrap_or_default();
     let fp = format!(
         "pg-search-v6\u{1f}{gov_fp}\u{1f}approved={}\u{1f}type={:?}\u{1f}json={}",
@@ -360,7 +360,7 @@ pub fn hybrid_search(
         serde_json::to_string(&filters.json_contains).unwrap_or_default()
     );
     let cache = cache.map(|c| {
-        let k = crate::search_cache::cache_key(
+        let k = intel_db::search_cache::cache_key(
             "retrieval",
             "hybrid",
             SEARCH_CACHE_VERSION,
@@ -374,7 +374,7 @@ pub fn hybrid_search(
             k,
             SEARCH_CACHE_VERSION,
             &fp,
-            crate::search_cache::TTL_RETRIEVAL,
+            intel_db::search_cache::TTL_RETRIEVAL,
         ) {
             if let Ok(hits) = serde_json::from_str::<Vec<SearchHit>>(&payload) {
                 return Ok(hits);
@@ -615,8 +615,8 @@ impl RerankWorkerProvider {
         let request = json!({
             "protocol_version": "1",
             "tool_id": TOOL_RERANK,
-            "run_id": crate::new_entity_id("rn-"),
-            "submit_key": format!("p4-{}", crate::new_entity_id("k")),
+            "run_id": intel_db::new_entity_id("rn-"),
+            "submit_key": format!("p4-{}", intel_db::new_entity_id("k")),
             "input": input,
             "workspace_id": "ws-governance",
             "budget": {
