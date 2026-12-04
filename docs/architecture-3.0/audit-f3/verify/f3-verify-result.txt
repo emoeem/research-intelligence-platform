@@ -1,0 +1,52 @@
+PASS  a1.meta-fields  [缺 []]
+PASS  a1.naming-version-rules  [entry_key/version pattern 已定义]
+PASS  a1.discovery-lifecycle  [lifecycle=['REGISTERED', 'VALIDATED', 'ENABLED', 'DISABLED', 'DEPRECATED', 'RETIRED']]
+PASS  a1.rollout  [rollout_stage 五态 + rollout_percent 0..100]
+PASS  a1.authz  [permission_level 三档 + trust_level 五档]
+PASS  a1.nine-branches  [覆盖 ['connector', 'evaluator', 'mcp_gateway', 'model_provider', 'parser', 'plugin', 'skill', 'tool', 'workflow']]
+PASS  a2.nine-kinds-expressible  [9/9]
+PASS  a2.ext-isolation  [tool 带 parser 字段被拒]
+PASS  a2.comparison-table  [9/9 行]
+PASS  a3.sample-manifest-exists  [manifests/model-providers/openai.compatible.json]
+PASS  a3.sample-validates  [schema 通过]
+PASS  a3.content-hash-recomputable  [0db5f5c6700c8806… vs 0db5f5c6700c8806…]
+PASS  a3.kernel-zero-diff  [无输出（base=main）]
+PASS  a3.contract-test-exists  [本探针即契约测试载体]
+PASS  a4.proposal-035-exists  [035_registry_entry.sql]
+PASS  a4.proposal-036-exists  [036_registry_audit_hooks.sql]
+PASS  a4.baseline-gap-quantified  [register 成功但 audit_event 1 → 1（确认缺口存在，这是方案立论证据）]
+PASS  a4.baseline-no-audit-cmd  [--help 未列出 audit 子命令（确认缺口存在）]
+PASS  a4.proposal-path-lands  [audit_event 1 → 2]
+PASS  a4.audit-row-shape  [('2026-12-04T08:26:47.518Z', 'trigger:tool_version', 'registry.register', 'registry_entry', 'rip.doc.parse@0.1.0')]
+PASS  a4.three-actions-distinguishable  [actions=['registry.register', 'registry.retire', 'registry.upgrade']]
+PASS  a4.orderable-by-time  [4 行有序, idx=['ix_audit_event_trace', 'ix_audit_ts', 'ix_audit_entity']]
+PASS  a4.reconcile-runs  [{"command":"reconcile","manifest_dirs":["manifests/tools"],"ok":true,"orphaned":[],"orphaned_count":0,"unregistered":["r]
+PASS  a5.gateway-contract-exists  [schemas/mcp-gateway/gateway-contract-v1.json]
+PASS  a5.gateway-serializable  [round-trip 一致]
+PASS  a5.gateway-impl-agnostic  [实现耦合词: []]
+PASS  a5.connector-contract-exists  [schemas/connector-hub/connector-contract-v1.json]
+PASS  a5.connector-serializable  [round-trip 一致]
+PASS  a5.connector-impl-agnostic  [实现耦合词: []]
+PASS  a5.gateway-faces  [7/7]
+PASS  a5.gateway-neg-control  [缺 trace_id 被拒]
+PASS  a5.connector-ops  [4/4]
+PASS  a5.connector-neg-control  [auth_kind=none 却带 auth 被拒]
+PASS  c-history.f1-source  [/media/emo/code/pensting/research-platform/docs/architecture-3.0/audit-f1/06-history-retrieval.md]
+PASS  c-history.cites-upstream  [引用 ['V-07', 'V-11', 'V-12']]
+
+== 35 passed, 0 failed ==
+
+== 变异负控（判别力证明，9/9 变红）==
+M1 删 schemas/registry-entry/v1.json                  a1  RED  ✗ a1.contract-exists
+M2 §8.1 对照表删 tool 行                              a2  RED  ✗ a2.comparison-table（缺 ['tool']）
+M3 样例 manifest content_hash 改错                    a3  RED  ✗ a3.content-hash-recomputable
+M4 删 proposals/036_registry_audit_hooks.sql          a4  RED  ✗ a4.proposal-036-exists
+M5 mcp-gateway face 枚举改坏                          a5  RED  ✗ a5.gateway-faces（6/7）
+M6 删 proposals/035_registry_entry.sql                a4  RED  ✗ a4.proposal-035-exists
+M7 connector-hub transport_kind 改坏                  a5  RED  ✗ a5.connector-ops（3/4）
+M8 从 registry-entry 删 evaluator 类                  a2  RED  ✗ a2.nine-kinds-expressible（8/9）
+M9 删方案里的 F1 历史引用（V-07→ZZ-00）               ch  RED  ✗ c-history.cites-upstream
+
+负控方法：把仓库树复制到 /tmp/f3neg（含 schemas/ manifests/ docs/ 与指向生产库的符号链接），
+每轮只做一处篡改 → 跑探针 → 记录红绿 → 从原树还原。真实树与未篡改的负控树都必须 35/35 全绿，
+否则说明探针本身不稳（首轮就踩到 a3 因 /tmp 无 git 而假红，已修：判据改为 base..HEAD + 未提交改动两边都查）。

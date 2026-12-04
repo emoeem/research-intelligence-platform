@@ -144,9 +144,9 @@ fn migration_017_replay_twice_is_idempotent() {
         !second.iter().any(|m| m.version == 18),
         "重放不应重复应用: {second:?}"
     );
-    // 当前迁移链尾为 034_knowledge_source_rights；workflow schema 仍保持幂等。
-    assert_eq!(version_1, 34);
-    assert_eq!(version_2, 34);
+    // 当前迁移链尾为 036_registry_audit_hooks；workflow schema 仍保持幂等。
+    assert_eq!(version_1, 36);
+    assert_eq!(version_2, 36);
     assert_eq!(tables_1, tables_2, "两次重放表清单一致（幂等）");
     assert!(tables_1.contains(&"workflow_definition".to_string()));
     assert!(tables_1.contains(&"workflow_run".to_string()));
