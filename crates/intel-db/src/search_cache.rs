@@ -41,7 +41,7 @@ pub fn default_dir() -> PathBuf {
 /// ‖ fingerprint)，\u{1f} 分隔）。
 pub fn cache_key(kind: &str, id: &str, version: &str, params: &str, fingerprint: &str) -> String {
     let material = format!("{kind}\u{1f}{id}\u{1f}{version}\u{1f}{params}\u{1f}{fingerprint}");
-    tool_registry::hash::sha256_hex(material.as_bytes())
+    database::hash::sha256_hex(material.as_bytes())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
