@@ -27,7 +27,7 @@
     "intel-db": {
       "layer": 1,
       "owner": "core",
-      "role": "情报仓储 + 编排（V-01 待拆）"
+      "role": "情报仓储 + 领域面（纯存储：card/document/report/commit/object_store/run_pins/search_cache/ingestion/knowledge_graph/ir/maintenance；零上层引擎）"
     },
     "quality-engine": {
       "layer": 1,
@@ -153,6 +153,16 @@
       "layer": 4,
       "owner": "domain",
       "role": "RTIS 知识栈桥"
+    },
+    "knowledge-contracts": {
+      "layer": 1,
+      "owner": "core",
+      "role": "L1 十模块接口契约（纯 trait + 文档即代码，只依赖 domain/serde_json，零上层引擎）"
+    },
+    "knowledge-orchestrator": {
+      "layer": 2,
+      "owner": "core",
+      "role": "情报核编排面（parser/embed_worker/gov_worker/search/run_manifest/candidate_semantic/bench + 5 CLI）：组合 L2 能力、驱动 intel-db 仓储；V-01 拆分产物"
     }
   },
   "pythonModules": {
@@ -256,11 +266,6 @@
       "reason": "插件实现的工具在执行前需要走注册表的 id/参数校验。"
     },
     {
-      "edge": "report-engine -> tool-registry",
-      "layer": 2,
-      "reason": "报告里需要标注产出工具的身份与版本（manifest 溯源）。"
-    },
-    {
       "edge": "runtime-gateway -> tool-engine",
       "layer": 2,
       "reason": "Gateway 是派发入口，最终调用 tool-engine 的 executor；tool-engine 不依赖 Gateway（运行时方向单向）。"
@@ -309,6 +314,51 @@
       "edge": "tool-engine -> tool-registry",
       "layer": 2,
       "reason": "执行前按 tool_id 取 manifest（inputSchema/预算/隔离档）。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> intel-db",
+      "layer": 1,
+      "reason": "编排面驱动仓储面：orchestrator 是 intel-db 的唯一上层消费者，intel-db 不得反向依赖 orchestrator（V-01 拆分后的单向依赖）。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> tool-engine",
+      "layer": 2,
+      "reason": "解析/向量化/治理经 tool-engine 派发容器工具；只调用派发面，不持有工具实现。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> tool-registry",
+      "layer": 2,
+      "reason": "按能力 id 查工具注册表取 manifest 与预算；只读元数据。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> runtime-gateway",
+      "layer": 2,
+      "reason": "容器派发经 Gateway 统一健康与命令探针；orchestrator 不直连 podman。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> document-router",
+      "layer": 2,
+      "reason": "文档解析由 router 决定路由与派发参数；orchestrator 只消费 RouteStatus。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> report-engine",
+      "layer": 2,
+      "reason": "报告 CLI 组合 Report IR 渲染与校验；report-engine 是纯函数渲染器，不反向依赖。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> research-engine",
+      "layer": 2,
+      "reason": "可复现封存复用 ResearchRunManifest 契约（单一来源在 research-engine）。"
+    },
+    {
+      "edge": "knowledge-orchestrator -> verification-engine",
+      "layer": 2,
+      "reason": "报告 CLI 组合 P5 计划/Evidence 记录与冻结 Report IR。"
+    },
+    {
+      "edge": "unified-search -> knowledge-orchestrator",
+      "layer": 2,
+      "reason": "统一检索面复用 orchestrator 的 PG 检索实现（BM25/向量/RRF）与嵌入配置；orchestrator 不得反向依赖 unified-search。"
     }
   ],
   "devEdges": {
