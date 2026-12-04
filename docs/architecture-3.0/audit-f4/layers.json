@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "note": "F4 分层数据（唯一权威）。layer/owner 取自 F1 01-module-inventory.md:15-43；sameLayerContract 逐条对应 04-dependency-graph.md:15-43 的实测同层边。改这张表等于改架构契约，必须走评审。",
+  "layerNames": {
+    "0": "L0 Foundation",
+    "1": "L1 Knowledge Plane",
+    "2": "L2 Capability Plane",
+    "3": "L3 Intelligence & Orchestration",
+    "4": "L4 Domain & Application"
+  },
+  "crates": {
+    "domain": {
+      "layer": 0,
+      "owner": "core",
+      "role": "纯类型库（自身零依赖）"
+    },
+    "database": {
+      "layer": 0,
+      "owner": "core",
+      "role": "SQLite/PG 仓储与迁移"
+    },
+    "rtis-search": {
+      "layer": 0,
+      "owner": "domain",
+      "role": "RTIS 检索内核"
+    },
+    "intel-db": {
+      "layer": 1,
+      "owner": "core",
+      "role": "情报仓储 + 编排（V-01 待拆）"
+    },
+    "quality-engine": {
+      "layer": 1,
+      "owner": "core",
+      "role": "质量评估"
+    },
+    "resource-engine": {
+      "layer": 1,
+      "owner": "core",
+      "role": "资源候选与引用证据"
+    },
+    "audit-engine": {
+      "layer": 1,
+      "owner": "core",
+      "role": "审计事件"
+    },
+    "tool-engine": {
+      "layer": 2,
+      "owner": "core",
+      "role": "工具执行引擎"
+    },
+    "tool-registry": {
+      "layer": 2,
+      "owner": "core",
+      "role": "工具注册表与 manifest"
+    },
+    "plugin-registry": {
+      "layer": 2,
+      "owner": "core",
+      "role": "插件注册表"
+    },
+    "plugin-runtime": {
+      "layer": 2,
+      "owner": "core",
+      "role": "插件运行时"
+    },
+    "runtime-gateway": {
+      "layer": 2,
+      "owner": "core",
+      "role": "Runtime 网关与派发"
+    },
+    "context-broker": {
+      "layer": 2,
+      "owner": "core",
+      "role": "上下文装配与缓存"
+    },
+    "search-engine": {
+      "layer": 2,
+      "owner": "core",
+      "role": "检索索引"
+    },
+    "unified-search": {
+      "layer": 2,
+      "owner": "core",
+      "role": "统一检索面（RRF 归并）"
+    },
+    "document-router": {
+      "layer": 2,
+      "owner": "core",
+      "role": "文档路由与解析派发"
+    },
+    "report-engine": {
+      "layer": 2,
+      "owner": "core",
+      "role": "报告生成"
+    },
+    "research-engine": {
+      "layer": 2,
+      "owner": "core",
+      "role": "研究能力（V-08 全 mock）"
+    },
+    "verification-engine": {
+      "layer": 2,
+      "owner": "core",
+      "role": "验证与回放"
+    },
+    "agent-engine": {
+      "layer": 3,
+      "owner": "core",
+      "role": "智能体运行时"
+    },
+    "workflow-engine": {
+      "layer": 3,
+      "owner": "core",
+      "role": "工作流编排"
+    },
+    "plugin-orchestrator": {
+      "layer": 3,
+      "owner": "core",
+      "role": "插件编排（V-01 传导受害者）"
+    },
+    "mcp-server": {
+      "layer": 4,
+      "owner": "core",
+      "role": "MCP 服务端"
+    },
+    "rp-mcp-parity": {
+      "layer": 4,
+      "owner": "core",
+      "role": "MCP 一致性对照"
+    },
+    "rp-eri-parity": {
+      "layer": 4,
+      "owner": "core",
+      "role": "ERI 一致性对照"
+    },
+    "wsw-runtime": {
+      "layer": 4,
+      "owner": "domain",
+      "role": "WSW 扫描运行时（5 子域）"
+    },
+    "wsw-message": {
+      "layer": 4,
+      "owner": "domain",
+      "role": "WSW 消息与 CAS"
+    },
+    "wsw-poc": {
+      "layer": 4,
+      "owner": "domain",
+      "role": "WSW POC 落盘"
+    },
+    "rtis-kit": {
+      "layer": 4,
+      "owner": "domain",
+      "role": "RTIS 知识栈桥"
+    }
+  },
+  "pythonModules": {
+    "workers/python/catalog_worker.py": {
+      "layer": 2,
+      "owner": "core",
+      "module": "catalog_worker"
+    },
+    "workers/python/parsing_worker.py": {
+      "layer": 2,
+      "owner": "core",
+      "module": "parsing_worker"
+    },
+    "workers/python/embedding_worker.py": {
+      "layer": 1,
+      "owner": "core",
+      "module": "embedding_worker"
+    },
+    "workers/python/evaluation_worker.py": {
+      "layer": 1,
+      "owner": "core",
+      "module": "evaluation_worker"
+    },
+    "workers/python/extension_audit_worker.py": {
+      "layer": 4,
+      "owner": "domain",
+      "module": "extension_audit_worker"
+    },
+    "workers/python/stix_decoder_worker.py": {
+      "layer": 1,
+      "owner": "domain",
+      "module": "stix_decoder_worker"
+    },
+    "workers/python/stix_interop_worker.py": {
+      "layer": 1,
+      "owner": "domain",
+      "module": "stix_interop_worker"
+    },
+    "workers/python/tls_inspect_worker.py": {
+      "layer": 4,
+      "owner": "domain",
+      "module": "tls_inspect_worker"
+    },
+    "scripts/rip_cli_worker.py": {
+      "layer": 2,
+      "owner": "core",
+      "module": "rip_cli_worker"
+    },
+    "scripts/rtis_kb_worker.py": {
+      "layer": 4,
+      "owner": "domain",
+      "module": "rtis_kb_worker"
+    },
+    "integrations/rtis/rtis_kb.mjs": {
+      "layer": 4,
+      "owner": "domain",
+      "module": "rtis_kb_mjs"
+    },
+    "workers/python/runtime/worker_runtime.py": {
+      "layer": 0,
+      "owner": "core",
+      "module": "worker_runtime",
+      "note": "Worker Protocol v1 基座（stdio JSON-RPC / budget / cancel / idempotency），被全部 worker 依赖，零内部依赖"
+    }
+  },
+  "sameLayerContract": [
+    {
+      "edge": "context-broker -> search-engine",
+      "layer": 2,
+      "reason": "上下文装配需要检索索引做召回；context-broker 依赖 search-engine 的只读查询面，search-engine 不得反向依赖 context-broker。",
+      "since": "P2 上下文装配"
+    },
+    {
+      "edge": "context-broker -> tool-registry",
+      "layer": 2,
+      "reason": "装配时按工具 manifest 取参数 schema 与预算上限（只读元数据）。"
+    },
+    {
+      "edge": "document-router -> tool-engine",
+      "layer": 2,
+      "reason": "解析器以工具形式经 tool-engine 派发（Podman 隔离），router 只决定派发参数。"
+    },
+    {
+      "edge": "document-router -> tool-registry",
+      "layer": 2,
+      "reason": "按文档类型选解析工具需要查询注册表。"
+    },
+    {
+      "edge": "plugin-registry -> tool-registry",
+      "layer": 2,
+      "reason": "插件声明的工具能力必须与 tool-registry 的 manifest 对齐校验；plugin-registry 还转导 tool_registry::hash 供插件校验和用。"
+    },
+    {
+      "edge": "plugin-runtime -> plugin-registry",
+      "layer": 2,
+      "reason": "运行时按注册表加载插件元数据。"
+    },
+    {
+      "edge": "plugin-runtime -> tool-registry",
+      "layer": 2,
+      "reason": "插件实现的工具在执行前需要走注册表的 id/参数校验。"
+    },
+    {
+      "edge": "report-engine -> tool-registry",
+      "layer": 2,
+      "reason": "报告里需要标注产出工具的身份与版本（manifest 溯源）。"
+    },
+    {
+      "edge": "runtime-gateway -> tool-engine",
+      "layer": 2,
+      "reason": "Gateway 是派发入口，最终调用 tool-engine 的 executor；tool-engine 不依赖 Gateway（运行时方向单向）。"
+    },
+    {
+      "edge": "unified-search -> search-engine",
+      "layer": 2,
+      "reason": "统一检索面在本地索引这一路复用 search-engine，再与 PG 情报核做 RRF 归并。"
+    },
+    {
+      "edge": "verification-engine -> report-engine",
+      "layer": 2,
+      "reason": "验证报告的渲染复用 report-engine，避免第二套报告格式。"
+    },
+    {
+      "edge": "verification-engine -> tool-engine",
+      "layer": 2,
+      "reason": "回放/复验要经 tool-engine 重放工具调用。"
+    },
+    {
+      "edge": "verification-engine -> tool-registry",
+      "layer": 2,
+      "reason": "复验时按 manifest 校验参数与期望产物。"
+    },
+    {
+      "edge": "workflow-engine -> agent-engine",
+      "layer": 3,
+      "reason": "工作流把节点交给智能体执行；agent-engine 不感知 workflow 的存在（L3 内部单向）。"
+    },
+    {
+      "edge": "rp-mcp-parity -> mcp-server",
+      "layer": 4,
+      "reason": "一致性对照必须直接驱动真 server，不能复制一份协议实现。"
+    },
+    {
+      "edge": "wsw-runtime -> wsw-message",
+      "layer": 4,
+      "reason": "WSW 运行时用 wsw-message 的信封与 CAS 做取证固化；message 是纯数据层，不反向依赖 runtime。"
+    },
+    {
+      "edge": "py:catalog_worker -> py:parsing_worker",
+      "layer": 2,
+      "reason": "catalog 抽取前置的 frontmatter / markdown link 复用 parsing worker 的纯函数（_link_scheme、extract_frontmatter、extract_markdown_links），不启动子进程、不构成派发依赖。"
+    },
+    {
+      "edge": "tool-engine -> tool-registry",
+      "layer": 2,
+      "reason": "执行前按 tool_id 取 manifest（inputSchema/预算/隔离档）。"
+    }
+  ],
+  "devEdges": {
+    "note": "dev/build 边：Cargo 允许 dev-dep 环（F1 04 §2.2），仅登记不判违规。检查器 --strict-dev 可临时打开判定。",
+    "edges": [
+      "document-router -> database",
+      "document-router -> domain",
+      "plugin-runtime -> context-broker",
+      "plugin-runtime -> quality-engine",
+      "plugin-runtime -> resource-engine",
+      "plugin-runtime -> search-engine",
+      "runtime-gateway -> tool-registry",
+      "tool-engine -> runtime-gateway"
+    ]
+  }
+}

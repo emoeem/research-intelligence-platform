@@ -113,6 +113,14 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
+      - name: 依赖方向约束（F4 静态检查）
+        # 判据：docs/architecture-3.0/audit-f4/README.md §2（R-LAYER-DIR /
+        # R-OWNER-DIR / R-SAMELAYER-UNSIGNED / R-FOUNDATION-IMPURE /
+        # R-BASELINE-NEW / R-BASELINE-STALE / R-CONTRACT-STALE）。
+        # 违规基线：docs/architecture-3.0/audit-f4/dependency-baseline.json，
+        # 新增违规即失败；基线条目修好后必须同步收口，否则 R-BASELINE-STALE 失败。
+        run: python3 scripts/arch_dep_check.py
+
       - name: 测试（离线 vendored）
         run: cargo test --offline --workspace
 
