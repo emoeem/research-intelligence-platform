@@ -11,7 +11,7 @@
 
 | # | 违规边 | 层位 | ① | ② | ③ | 处置 | 期限 |
 |---|---|---|---|---|---|---|---|
-| G-01 | `resource-engine -> tool-registry` | L1→L2 | ✅ | ✅ | ✅ | **本期修复** | 本卡下游第一个提交 |
+| G-01 | `resource-engine -> tool-registry` | L1→L2 | ✅ | ✅ | ✅ | **本期修复（已收口）** | 已修复，见下方 `4568eb54` |
 | G-02 | `intel-db -> verification-engine` | L1→L2 | ✅ | ✅ | ✅ | 挂账 | V-01 拆分批次 B1 |
 | G-03 | `intel-db -> research-engine` | L1→L2 | ✅ | ✅ | ✅ | 挂账 | V-01 拆分批次 B2 |
 | G-04 | `intel-db -> report-engine` | L1→L2 | ✅ | ✅ | ✅ | 挂账 | V-01 拆分批次 B2 |
@@ -20,8 +20,14 @@
 | G-07 | `intel-db -> tool-registry` | L1→L2 | ✅ | ✅ | ✅ | 挂账 | V-01 拆分批次 A |
 | G-08 | `intel-db -> runtime-gateway` | L1→L2 | ✅ | ✅ | ✅ | 挂账 | V-01 拆分批次 A |
 
-**基线 = 8 条。本期修复 1 条 → 收口后基线必须变成 7 条**（`R-BASELINE-STALE` 会强制收口）。
+**基线现在 = 7 条**（全部是挂账）。原始登记是 8 条，G-01 作为本期修复项在提交 `4568eb54`
+里修掉，随后按四步收口（`--update-baseline`）把基线从 8 降到 7——`R-BASELINE-STALE`
+强制要求这么做，修了不删会让基线退化成永久豁免。
 **挂账 = 7 条**，全部绑在 V-01 拆分批次上，不允许无期限挂账。
+
+> 基线是「当前现存违规数」的快照，不是历史常量。再消化掉一条挂账，基线就该是 6，
+> 检查器和验收探针都不需要改（判据是自洽：`rule-violations == baseline == carried`
+> 且 `new/stale` 全 0），只有本表和 `README §4` / `02 §6` 的数字要跟着改。
 
 > F1 的 V-01 只数了 7 条（`intel-db` 的 7 个上层引擎）。**G-01 是 F1 漏掉的第 8 条**——
 > `resource-engine` 标 L1、`tool-registry` 标 L2，F1 的违规表没有覆盖它（04 §6 未列）。
@@ -33,14 +39,18 @@
 
 ### G-01 · `resource-engine -> tool-registry`（本期修复）
 
-**声明位置**：`crates/resource-engine/Cargo.toml:16-17`
+**状态**：**已修复并收口**，提交 `4568eb54`（4 文件 +14/−14），基线已由 8 条降为 7 条。
+下方保留修复前的原始登记（a3 要求「现存违规点全部登记在案」，登记内容含修法依据，
+删掉会让后来人看不出这条为什么曾经违规范）。
+
+**声明位置（修复前）**：`crates/resource-engine/Cargo.toml:16-17`
 ```toml
 # SK-1 引用证据固化（P6-9 第 7 步）用 sha256_hex：tool_registry::hash 复用
 # （context-broker cache/assemble 同款先例，workspace 单一哈希口径）。
 tool-registry = { workspace = true }
 ```
 
-**使用点**：全 crate 仅 1 处 — `crates/resource-engine/src/sqlite.rs:376-378`
+**使用点（修复前）**：全 crate 仅 1 处 — `crates/resource-engine/src/sqlite.rs:376-378`
 ```rust
 /// sha256 hex（tool-registry::hash 复用，与 workspace 哈希口径一致）。
 fn sha256_hex(data: &[u8]) -> String {
@@ -52,7 +62,7 @@ fn sha256_hex(data: &[u8]) -> String {
 **三判据**：① L1 依赖 L2，成立。② 仓储层为算一个 SHA-256 去依赖整个工具注册表，成立。
 ③ 存在不引入新跨层边的重构（直用 `sha2`，L0 `database` 已这么做），成立。
 
-**修法**（1 个 manifest 改 2 行 + 1 个函数改 5 行）：
+**修法（方案稿）**（1 个 manifest 改 2 行 + 1 个函数改 5 行）：
 ```toml
 # crates/resource-engine/Cargo.toml
 -serde_json = { workspace = true }
@@ -73,6 +83,25 @@ fn sha256_hex(data: &[u8]) -> String {
 +    hasher.update(data);
 +    format!("{:x}", hasher.finalize())
  }
+```
+
+**实际落地（`4568eb54`，与方案稿有两处偏差，均可接受）**：
+- manifest：`sha2 = { workspace = true }` 而非 `sha2 = "0.10"`——沿用 workspace 已钉定的
+  `sha2 = "=0.10.9"`（根 `Cargo.toml:107`），比方案稿更严，**采纳**。
+- 函数体：`Sha256::digest(data)` + `for byte in digest { out.push_str(&format!("{byte:02x}")) }`，
+  与 `crates/tool-registry/src/hash.rs:13` 的参考实现**逐字节等价**（同为 SHA-256 小写 hex
+  64 字符），只是把 `format!("{:x}", …)` 换成显式 `{byte:02x}` 循环。两种写法在
+  `intel-db/src/object_store.rs:35`（`{:x}`）与 `wsw-message/src/cas.rs:94`（`hex_lower`）
+  里也都存在，口径未分叉。
+
+**收口证据（架构师独立复跑，非研发自述）**：
+```
+cargo test -p resource-engine --offline                      → 11 passed; 0 failed
+cargo test -p plugin-runtime --offline --test sk1_extended_ingest → 4 passed; 0 failed
+  （sk1_extended_ingest.rs:501-503 断言 v.excerpt_ok —— sha256_hex 的唯一外部行为覆盖）
+cargo clippy -p resource-engine --offline --all-targets -- -D warnings → exit 0
+python3 scripts/arch_dep_check.py  → crate-edges=112 judged=115 baseline=7 exit 0
+python3 scripts/arch_dep_check.py --update-baseline → 基线 8→7，挂账项人工字段原样保留
 ```
 
 **为什么不选「把 `sha256_hex` 下沉到 L0 `domain`」**：全仓 60+ 处
@@ -219,15 +248,16 @@ intel-db → research-engine 不构成回路（Cargo 已验）」。
 
 ## 4. 基线与「不得新增」的机制
 
-`dependency-baseline.json` 的 `violations[]` 就是这 8 条。检查器两侧都判失败（见 `02` §4）：
+`dependency-baseline.json` 的 `entries[]` 就是当前现存违规（原始 8 条 → G-01 收口后 7 条）。
+检查器两侧都判失败（见 `02` §4）：
 
-- 出现第 9 条 → `R-BASELINE-NEW` → exit 1
+- 出现基线外的新一条 → `R-BASELINE-NEW` → exit 1
 - 修完不收口 → `R-BASELINE-STALE` → exit 1
 
 `--update-baseline` 只重算 `edge` / `rule`，保留 `disposition` / `owner` / `deadline` / `note`。
 所以「挂账 + 期限」是**字段级持久**的，不会被一次刷新冲成空。
 
-**本期修完 G-01 后的收口动作**（研发必须照做，否则 CI 红）：
+**G-01 收口动作（已由 `4568eb54` 完成，留作后来人照抄的模板）**：
 ```bash
 python3 scripts/arch_dep_check.py                 # 预期 rule-violations=7 carried=7 stale-baseline=1 → exit 1
 python3 scripts/arch_dep_check.py --update-baseline
@@ -235,6 +265,11 @@ python3 scripts/arch_dep_check.py                 # 预期 baseline=7 → exit 0
 git add docs/architecture-3.0/audit-f4/dependency-baseline.json crates/resource-engine/
 ```
 「修好了必须收口」这条要写进研发的开工包，否则它会当成假红去关掉检查。
+
+> 后续每消化一条挂账，重复同一套动作，基线就再少一条（7→6→…）。
+> 数字变化**不需要改检查器，也不需要改验收探针**——探针判据是自洽的
+> （`rule-violations == baseline == carried`，且 `new/stale-baseline/stale-contract` 全 0），
+> 只有本表、`README §4`、`02 §6` 的输出块要同步。
 
 ## 5. 本卡的验证缺口（已声明，不是遗漏）
 
@@ -246,6 +281,16 @@ git add docs/architecture-3.0/audit-f4/dependency-baseline.json crates/resource-
 2. **CI 未真跑过**。本机无 `target/`，`cargo test` 跑不了；检查器本身只读 manifest，
    不依赖 target。CI 接入的正确性靠「步骤位置 + 命令与本地一致」保证，首次 push 后验。
 3. NEG-5 抓到的 `same_layer` 崩溃已修（未登记包不再抛 `TypeError`），见 `02` §7 NEG-5 注。
+
+4. **G-01 落地与方案稿的两处偏差已核对**（见 §2 G-01「实际落地」）：`sha2` 走 workspace
+   钉版（比方案稿 `"0.10"` 更严）+ 函数体用 `{byte:02x}` 循环（与参考实现逐字节等价）。
+   判定：**采纳**，不要求返工。`resource-engine` 内没有 `insert_citation_evidence` /
+   `verify_citation_evidence` / `sha256_hex` 的直接单测，外部覆盖只有
+   `plugin-runtime/tests/sk1_extended_ingest.rs:501-503`（`v.excerpt_ok`）——
+   这条覆盖证明的是「写进去的 excerpt_sha256 能被 verify 复核」，即哈希值自洽，
+   但**不能区分实现改错却两边一致**（比如两边都漏了 update）。补法是给
+   `resource-engine` 加一条 FIPS 向量断言（`sha256_hex(b"abc")` 的已知值），
+   归到统一哈希卡，不与本卡阻塞。
 
 ## 6. 不在本卡范围（F1 其他违规，另有归属）
 

@@ -21,7 +21,7 @@ F1 把 29 个 crate 分了四层并给出 8 条有效违规（04 §6），但**�
 | `04-history-retrieval.md` | 历史结论检索（沿用/推翻/无命中） | c-history |
 | `05-plan.md` | **方案正文**：现状与边界、数据模型、契约、失败与回滚、取舍、给测试/研发的交接 | a1–a3 总纲 |
 | `layers.json` | **唯一权威**分层数据（29 crate + 12 Python 模块 + 18 条同层契约） | a1/a2/a3 |
-| `dependency-baseline.json` | 违规基线（8 条），CI 判定依据 | a2/a3 |
+| `dependency-baseline.json` | 违规基线（现存 7 条挂账），CI 判定依据 | a2/a3 |
 | `verify/f4_acceptance_probe.py` | 验收探针，`<a1\|a2\|a3\|c-history>` 各一条 | a1–a3 |
 | `scripts/arch_dep_check.py` | 检查器本体（纯标准库） | a2 |
 
@@ -59,17 +59,20 @@ F1 把 29 个 crate 分了四层并给出 8 条有效违规（04 §6），但**�
 
 ```bash
 $ python3 scripts/arch_dep_check.py
-packages=29  crate-edges=113  py-edges=11  byKind={'normal': 116, 'dev': 8}  judged=116
-same-layer=18  contract=18  baseline=8
-rule-violations=8  carried=8  new=0  stale-baseline=0  stale-contract=0
+packages=29  crate-edges=112  py-edges=11  byKind={'normal': 115, 'dev': 8}  judged=115
+same-layer=18  contract=18  baseline=7
+rule-violations=7  carried=7  new=0  stale-baseline=0  stale-contract=0
 已登记（挂账/本期修复，放行但必须可见）：
   [R-LAYER-DIR/挂账] intel-db -> document-router 期限 V-01 批次 A
   ...（共 7 条挂账）
-  [R-LAYER-DIR/本期修复] resource-engine -> tool-registry 期限 本卡下游首个提交
 OK  依赖方向检查通过：无新增违规、无基线漂移、同层边全部签约
 $ echo $?
 0
 ```
+
+> G-01（`resource-engine -> tool-registry`）已在本卡下游提交 `4568eb54` 修掉并按四步收口，
+> 所以基线从 8 条降到 7 条、`crate-edges` 从 113 降到 112。基线不是历史快照，
+> 它必须等于**当前现存违规数**，否则 `R-BASELINE-STALE` 会红。
 
 验收探针（每条验收条件一条子命令，退出码 0 = 成立）：
 
@@ -77,8 +80,12 @@ $ echo $?
 for t in a1 a2 a3 c-history; do
   python3 docs/architecture-3.0/audit-f4/verify/f4_acceptance_probe.py $t || echo "FAIL $t"
 done
-# 实测：四条全部 exit 0（a1 10 断言 / a2 19 断言 / a3 13 断言 / c-history 7 断言）
+# 实测：四条全部 exit 0（a1 10 断言 / a2 22 断言 / a3 16 断言 / c-history 7 断言）
 ```
 
-8 条违规 = F1 认定的 8 条（V-01 的 7 条 + **F1 漏掉的第 8 条 `resource-engine -> tool-registry`**，
-F4 新增登记）。逐条处置见 `03-violation-registry.md`。
+F1 认定 8 条违规（V-01 的 7 条 + **F1 漏掉的第 8 条 `resource-engine -> tool-registry`**，
+F4 新增登记）；其中第 8 条已在本期修复，**现存 7 条全部挂账**到 V-01 批次 A/B1/B2。
+逐条处置见 `03-violation-registry.md`。
+
+> 探针不钉死条数：a2/a3 的判据是「违规数 == 基线条目数 == carried 且 new/stale 全 0」，
+> 因此每修掉一条（基线 7→6→…）探针不需要跟着改，只有文档要同步数字。

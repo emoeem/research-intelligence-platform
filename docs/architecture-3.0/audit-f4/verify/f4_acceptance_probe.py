@@ -120,7 +120,19 @@ def check_a2() -> None:
     code, out = run_checker()
     ok(code == 0, "干净态退出码 0", f"exit={code}")
     lines = out.splitlines()
-    ok("rule-violations=8" in out, "干净态 rule-violations=8", lines[2] if len(lines) > 2 else out[:200])
+    # 条数不写死：基线会随「本期修复」项收口而变少（8→7→…）。
+    # 判据是自洽 —— 违规数 == 基线条目数 == carried，且 new / stale 全 0。
+    want = len(load(BASELINE).get("entries", []))
+    summary_line = lines[2] if len(lines) > 2 else out[:200]
+    ok(
+        f"rule-violations={want}" in out and f"baseline={want}" in out,
+        f"干净态违规数 == 基线条目数（{want}）",
+        summary_line,
+    )
+    ok(f"carried={want}" in out, f"carried == 基线条目数（{want}）", summary_line)
+    ok("new=0" in out and "stale-baseline=0" in out and "stale-contract=0" in out,
+       "干净态无新增 / 无基线漂移 / 无契约漂移", summary_line)
+    ok("已登记（挂账/本期修复" not in out or want > 0, "干净态放行条目数与基线一致", summary_line)
 
     # 3) 负控：在临时副本上注入违规，必须红。用 --root 指向副本 + 绝对 layers/baseline，
     #    不动工作树。副本只带 Cargo.toml（检查器只读 manifest）。
@@ -207,7 +219,9 @@ def check_a3() -> None:
 
     base = load(BASELINE)
     entries = base.get("entries", [])
-    ok(len(entries) == 8, "基线 8 条", f"实测 {len(entries)}")
+    # 基线是「现存违规数」的快照，会随本期修复收口而减少。
+    # 断言它非空且与检查器实测一致，而不是钉死某个历史数字。
+    ok(len(entries) > 0, "基线非空（挂账项在案）", f"实测 {len(entries)} 条")
 
     # 每条基线条目都要在 03 文档里有对应行（点名 + 处置）
     missing = []
@@ -219,7 +233,7 @@ def check_a3() -> None:
 
     # 逐项处置：每条必须标「本期修复」或「挂账」
     decided = text.count("本期修复") + text.count("挂账")
-    ok(decided >= 8, "处置标注 ≥8 处", f"实测 {decided}")
+    ok(decided >= len(entries), f"处置标注 ≥{len(entries)} 处（覆盖每条基线条目）", f"实测 {decided}")
 
     # 挂账项必须有期限口径（不许「待定」「以后」「TBD」）
     ok("期限" in text, "挂账项有期限列")
@@ -235,6 +249,19 @@ def check_a3() -> None:
     ok("resource-engine/src/sqlite.rs:376" in text or "sqlite.rs:376" in text, "G-01 给出使用点行号")
     ok("sha2" in text, "G-01 给出修法（直用 sha2）")
     ok("60+" in text or "60 处" in text, "G-01 说明为何不下沉 sha256_hex")
+
+    # G-01 已收口：代码里不该再有那条反向依赖，基线里也不该再有它
+    ok(
+        "resource-engine -> tool-registry" not in {e["edge"] for e in entries},
+        "G-01 已从基线移除（本期修复收口）",
+    )
+    re_toml = (REPO / "crates" / "resource-engine" / "Cargo.toml").read_text(encoding="utf-8")
+    dep_block = re_toml.split("[dependencies]", 1)[-1].split("[dev-dependencies]", 1)[0]
+    ok(
+        not re.search(r"^tool-registry\s*=", dep_block, flags=re.M),
+        "G-01 代码侧已无 tool-registry 依赖",
+    )
+    ok(re.search(r"^sha2\s*=", dep_block, flags=re.M) is not None, "G-01 代码侧改用 sha2")
 
     # F1 漏检这一事实必须留痕
     ok("第 8 条" in text, "登记了「F1 漏掉的第 8 条」这一事实")

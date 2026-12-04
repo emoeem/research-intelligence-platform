@@ -113,10 +113,10 @@ python3 scripts/arch_dep_check.py --root /tmp/neg   # 对副本跑（负控用�
 ## 6. 本机基线输出（2026-12-04，工作树 REQ-2026-001-04-dd019cf5）
 
 ```
-[arch_dep_check] packages=29  crate-edges=113  py-edges=11  by-kind={normal:116, dev:8}  judged=116
-[arch_dep_check] same-layer=18  contract=18  baseline=8
-[arch_dep_check] rule-violations=8  carried=8  new=0  stale-baseline=0  stale-contract=0
-[arch_dep_check] 已登记（挂账/本期修复，放行但必须可见）：
+packages=29  crate-edges=112  py-edges=11  byKind={'normal': 115, 'dev': 8}  judged=115
+same-layer=18  contract=18  baseline=7
+rule-violations=7  carried=7  new=0  stale-baseline=0  stale-contract=0
+已登记（挂账/本期修复，放行但必须可见）：
   [R-LAYER-DIR/挂账] intel-db -> document-router 期限 V-01 批次 A
   [R-LAYER-DIR/挂账] intel-db -> report-engine 期限 V-01 批次 B2
   [R-LAYER-DIR/挂账] intel-db -> research-engine 期限 V-01 批次 B2
@@ -124,15 +124,21 @@ python3 scripts/arch_dep_check.py --root /tmp/neg   # 对副本跑（负控用�
   [R-LAYER-DIR/挂账] intel-db -> tool-engine 期限 V-01 批次 A
   [R-LAYER-DIR/挂账] intel-db -> tool-registry 期限 V-01 批次 A
   [R-LAYER-DIR/挂账] intel-db -> verification-engine 期限 V-01 批次 B1
-  [R-LAYER-DIR/本期修复] resource-engine -> tool-registry 期限 本卡下游首个提交
 OK  依赖方向检查通过：无新增违规、无基线漂移、同层边全部签约
 $ echo $?
 0
 ```
 
+> 这是 G-01 收口后的稳定态：`crate-edges` 112（删掉 `resource-engine -> tool-registry` 后从
+> 113 减 1）、`judged` 115、基线 7 条全部是挂账项。收口前是 113 / 116 / 8 条（含 1 条本期修复）。
+> **基线数字会随收口变化，不是常量**——所以下面 §7 的负控一律写成「相对当时的基线」，
+> 不写死绝对条数。
+
 ## 7. 负控记录（a2 的「插入即失败」证据）
 
-三次独立负控，全部在 `/tmp` 副本上做，**原件带备份**（`/tmp/f4neg/*.bak`）。
+七次独立负控，全部在 `/tmp` 副本（`rsync -a --exclude target --exclude .git`）上做，
+**原件带备份**。副本没有 `.git`，所以 `git checkout` 还原会静默失败——
+还原一律用 `cp` 从工作树原件拷回，判据是回读 `contract=18 / rule-violations=7`。
 
 ### NEG-1 · 插入一条基线外的违规边
 
@@ -140,32 +146,33 @@ $ echo $?
 （L0 地基 → L2 能力层）：
 
 ```
-[arch_dep_check] rule-violations=9  carried=8  new=1  stale-baseline=0  stale-contract=0
-[arch_dep_check] FAIL  1 条新违规（基线外，必须修）：
+rule-violations=8  carried=7  new=1  stale-baseline=0  stale-contract=0
+FAIL  发现 1 项：
   [R-BASELINE-NEW] domain -> tool-registry
-      声明位置 crates/domain/Cargo.toml；层位 L0 地基 domain -> L2 能力层 tool-registry；
-      归属 core -> core；L0 地基 domain 依赖 L2 tool-registry：地板必须自己站住，
-      不得依赖上层能力；且基线里没有这条
+      L0 地基 domain 依赖 L2 tool-registry（crates/domain/Cargo.toml[dependencies]）：地板必须自己站住；且基线里没有这条（新增即失败）
 $ echo $?
 1
 ```
 
-还原后 `rule-violations=8 new=0` → **exit 0**。
+还原后 `rule-violations=7 new=0` → **exit 0**。
 
 ### NEG-2 · 删掉一条同层契约（模拟「凭空多出来一条同层边」）
 
 从 `layers.json.sameLayerContract` 移除 `tool-engine -> tool-registry`：
 
 ```
-[arch_dep_check] same-layer=18  contract=17  baseline=8
-[arch_dep_check] rule-violations=9  carried=8  new=1  stale-baseline=0  stale-contract=0
+same-layer=18  contract=17  baseline=7
+rule-violations=8  carried=7  new=1  stale-baseline=0  stale-contract=0
   [R-BASELINE-NEW] tool-engine -> tool-registry
-      声明位置 crates/tool-engine/Cargo.toml；同层 L2 依赖未登记 sameLayerContract
+      同层 L2 依赖未登记 sameLayerContract（crates/tool-engine/Cargo.toml[dependencies]）：同层边必须写明为什么可以互相看见；且基线里没有这条（新增即失败）
 $ echo $?
 1
 ```
 
 补回后 exit 0。
+
+> 契约条目的字段名是 **`edge`**（值是 `"a -> b"` 一条字符串），不是 `from` / `to`。
+> 按 `from` 取会 `KeyError`——这是本卡负控时踩到的一处，写在这里免得下一个人重踩。
 
 > 注：这条的 **finding code 是 `R-BASELINE-NEW`，真实成因在 detail 里**（同层未签约）。
 > 原因：一切违规都走 `find_violations` → `apply_baseline` 的单通道，`apply_baseline`
@@ -176,26 +183,38 @@ $ echo $?
 
 ### NEG-3 · 基线条目已修好但没删（`R-BASELINE-STALE`）
 
-临时移除 `crates/resource-engine/Cargo.toml` 的 `tool-registry` 依赖，基线仍挂着这条：
+G-01 已经修完并从基线移除，所以这条负控改成**反向注入**：把 `resource-engine -> tool-registry`
+这一条重新塞回基线（模拟「修了没收口」）：
 
 ```
-[arch_dep_check] rule-violations=0  carried=7  new=0  stale-baseline=1  stale-contract=0
-[arch_dep_check] FAIL  1 条基线漂移（已修复，需 --update-baseline 收口）：
+FAIL  发现 1 项：
   [R-BASELINE-STALE] resource-engine -> tool-registry
-      基线登记但实测已不违规：修好了就要收口，否则基线会变成永久豁免
+      基线登记仍在，但实测已不违规：请从基线删除并记账，否则基线会被当成永久豁免
 $ echo $?
 1
 ```
 
-还原后 exit 0。
+### NEG-3b · 收口流程本身（`--update-baseline`）
+
+在 NEG-3 的漂移态下跑收口：
+
+```
+[arch_dep_check] 基线已重写：.../dependency-baseline.json（7 条违规）
+$ echo $?
+0
+```
+
+回读确认：条目 8→7、G-01 消失、人工字段原样保留
+（`intel-db -> document-router | 挂账 | V-01 批次 A | note_len 102`）。
+随后干净态 exit 0。
 
 ### NEG-4 · 契约还在但代码里的边已删（`R-CONTRACT-STALE`）
 
 临时移除 `crates/tool-engine/Cargo.toml` 的 `tool-registry` 依赖，`sameLayerContract` 不动：
 
 ```
-[arch_dep_check] rule-violations=8  carried=8  new=0  stale-baseline=0  stale-contract=1
-[arch_dep_check] FAIL  1 项：
+rule-violations=7  carried=7  new=0  stale-baseline=0  stale-contract=1
+FAIL  发现 1 项：
   [R-CONTRACT-STALE] tool-engine -> tool-registry
       sameLayerContract 登记仍在，但代码里已无这条同层边：请删掉契约条目
 $ echo $?
@@ -230,12 +249,22 @@ $ echo $?
 | 新违规（跨层） | NEG-1 | exit 1 |
 | 契约缺失（同层） | NEG-2 | exit 1 |
 | 基线漂移（修了没收口） | NEG-3 | exit 1 |
-| 收口流程（`--update-baseline`） | NEG-3b | exit 0，基线 8→7 |
+| 收口流程（`--update-baseline`） | NEG-3b | exit 0，基线 8→7（人工字段保留） |
 | 契约漂移（代码删了契约还在） | NEG-4 | exit 1 |
 | 未登记新 crate | NEG-5 | exit 1 |
 | 正常态 | 基线跑 | exit 0 |
 
 七次全部实测，覆盖 `find_violations` 的六条规则族 + `apply_baseline` 的两侧 + 收口命令。
+**G-01 收口后（基线 7 条）已把七条负控整套重跑一遍**，结论不变：NEG-1/2/3/4/5 各 exit 1、
+NEG-3b exit 0、干净态 exit 0。判据都按「相对当时的基线条目数」写，不钉死 8。
+
+探针侧另有三条负控（证明验收判据本身能红，不是只会绿）：
+| 探针负控 | 做法 | 结果 |
+|---|---|---|
+| NEG-A | 把 G-01 塞回基线 | a3 exit 1（3 条断言失败，含「G-01 已从基线移除」） |
+| NEG-B | 代码侧把 `tool-registry` 依赖加回 resource-engine | a3 exit 1（含「G-01 代码侧已无 tool-registry 依赖」） |
+| NEG-C | 基线少登记一条 | a2 exit 1（含「干净态违规数 == 基线条目数」） |
+
 **只剩 `R-OWNER-DIR` 未单独做负控**（要制造它必须让一个 core crate 依赖一个 domain crate
 且方向正向，当前 29 个 crate 里没有这样的组合可用；形态与 NEG-1 同为「基线外新增」）。
 这条记在 `03-violation-registry.md` §5。
