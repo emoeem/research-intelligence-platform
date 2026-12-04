@@ -2990,6 +2990,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
+name = "registry-plane"
+version = "0.2.0"
+dependencies = [
+ "audit-engine",
+ "database",
+ "domain",
+ "jsonschema",
+ "semver",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "report-engine"
 version = "0.2.0"
 dependencies = [

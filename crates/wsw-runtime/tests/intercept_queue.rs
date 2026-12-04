@@ -45,8 +45,8 @@ fn user_version_is_24_after_migrations() {
         .with_conn(|conn| conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
         .expect("user_version");
     assert_eq!(
-        v, 34,
-        "034 chain head (source data-rights decisions; prior migrations applied)"
+        v, 36,
+        "036 chain head (registry audit hooks; prior migrations applied)"
     );
     // 三表齐备（024 纯新增）。
     for table in ["wsw_listener", "wsw_session", "wsw_intercept"] {

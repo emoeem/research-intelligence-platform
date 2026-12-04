@@ -1,0 +1,29 @@
+[package]
+publish = false  # 私有工程线（P10-4：cargo-deny [licenses] private.ignore 口径）
+name = "registry-plane"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "F3 通用注册面（registry-plane）：九类注册项的统一模型（registry_entry 四表）、注册/升级/下线/灰度四动作与同事务审计、reconcile 一致性校验、MCP Gateway 与 Connector Hub 的可序列化契约实现"
+
+[dependencies]
+database = { workspace = true }
+domain = { workspace = true }
+audit-engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+# 灰度分流哈希（§7.2 分流契约）：取 sha2 前 4 字节转 u32 再 mod 100，
+# 与 tool-registry 同源，不引新哈希依赖（blake3 未在册）。
+sha2 = { workspace = true }
+# draft 2020-12 校验（ext 白名单与公共字段的语义一致性门面）：
+# 复用仓库既有 0.56 镜像口径，与 tool-registry 的 jsonschema_lite 同版本。
+jsonschema = { version = "0.56", default-features = false }
+# 版本比较（§3.2 严格 semver 且拒 downgrade）：复用维护中的 semver，
+# 不手写三段式比较。
+semver = "1"
+
+[[bin]]
+name = "rp-registry"
+path = "src/bin/rp-registry.rs"

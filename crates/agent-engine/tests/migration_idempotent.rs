@@ -73,7 +73,7 @@ fn migrations_copy_is_idempotent_with_no_schema_diff() {
         applied_first,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28, 29, 30, 31, 32, 33, 34
+            25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36
         ],
         "all migrations must apply once"
     );
@@ -89,7 +89,7 @@ fn migrations_copy_is_idempotent_with_no_schema_diff() {
     let user_version: i64 = pool
         .with_conn(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))
         .unwrap();
-    assert_eq!(user_version, 34);
+    assert_eq!(user_version, 36);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

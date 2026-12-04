@@ -601,13 +601,13 @@ fn migration_009_idempotent_on_file_copy() {
         "009 file self-pins user_version = 9 (own pragma)"
     );
     let reapply = database::migrate(&pool, &migrations_dir()).unwrap();
-    // 链尾当前为 034_knowledge_source_rights；009 自钉回 9 后 migrate
-    // 需重放 010..034 二十五枚（015/018/027 的 ALTER ADD COLUMN 列已存在由执行器
+    // 链尾当前为 036_registry_audit_hooks；009 自钉回 9 后 migrate
+    // 需重放 010..036 二十七枚（015/018/027 的 ALTER ADD COLUMN 列已存在由执行器
     // 守卫跳过，重放不炸 duplicate column）。
     assert_eq!(
         reapply.len(),
-        25,
-        "migrate re-applies 010..034 after 009 self-pin reset"
+        27,
+        "migrate re-applies 010..036 after 009 self-pin reset"
     );
     let snap4 = snapshot(&pool);
     assert_eq!(snap4.0, snap2.0, "chain tail restored");

@@ -29,6 +29,7 @@ members = [
     "crates/wsw-poc",
     "crates/document-router",
     "crates/report-engine",
+    "crates/registry-plane",
     "tests",
 ]
 
