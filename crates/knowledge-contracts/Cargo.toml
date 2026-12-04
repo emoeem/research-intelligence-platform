@@ -1,0 +1,17 @@
+[package]
+name = "knowledge-contracts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+description = "RIP Architecture 3.0 L1 Knowledge Plane 接口契约：十个模块的版本化 trait 边界（纯契约 crate，只依赖 domain/serde，零上层引擎）"
+
+[dependencies]
+# 纯契约 crate：只允许 domain（纯类型）+ serde/serde_json（可序列化契约载荷）。
+# 红线：不依赖 database/tool-engine/tool-registry/runtime-gateway/document-router/
+# report-engine/research-engine/verification-engine/context-broker/agent-engine 等
+# 任何上层 crate。F2 验收 a2 的「不引入安全业务代码」即由本依赖面保证。
+domain = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
