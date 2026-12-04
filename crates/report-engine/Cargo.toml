@@ -9,13 +9,13 @@ description = "Report Engine：Report IR v1 单源 + Markdown/HTML/JSON(SARIF)/P
 
 [dependencies]
 # D2① 依赖面（裁决 B 单 crate 修订）：domain（ID 类型词形根，零依赖纯类型库）+
-# serde/serde_json + tool-registry（jsonschema_lite 同校验器——intel-db ir.rs
-# 先例）+ comrak（markdown→HTML 片段面 D5）。不依赖
+# serde/serde_json + database（jsonschema_lite 校验门面下沉落点——intel-db
+# ir.rs 先例同源）+ comrak（markdown→HTML 片段面 D5）。不依赖
 # verification-engine/wsw-runtime/agent-engine（渲染纯函数零重耦合）。
 domain = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tool-registry = { workspace = true }
+database = { workspace = true }
 comrak = { workspace = true }
 # 6B 四钉（PHASE-6B-TASK.md §2.1 落点；选型记录 = workspace Cargo.toml 同位行注
 # + 任务书 D1/D3）：render_pdf（skrifa 解析 + subsetter 子集 + pdf-writer CID

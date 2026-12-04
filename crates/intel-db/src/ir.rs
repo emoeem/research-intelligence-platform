@@ -160,7 +160,7 @@ pub const QUARANTINE_FLAGS: [&str; 1] = ["POSSIBLE_PROMPT_INJECTION"];
 pub fn validate_ir(ir: &DocumentIr, raw: &Value) -> IntelResult<()> {
     let schema: Value = serde_json::from_str(IR_V1_SCHEMA)
         .map_err(|e| IntelError::Invalid(format!("ir schema unparsable: {e}")))?;
-    tool_registry::jsonschema_lite::validate_instance(&schema, raw)
+    database::jsonschema_lite::validate_instance(&schema, raw)
         .map_err(|e| IntelError::Invalid(format!("ir schema violation: {e}")))?;
     validate_tree(ir)
 }

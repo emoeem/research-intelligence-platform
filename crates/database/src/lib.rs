@@ -13,6 +13,7 @@
 pub mod backup;
 pub mod error;
 pub mod hash;
+pub mod jsonschema_lite;
 pub mod migrate;
 pub mod pool;
 pub mod retention;

@@ -732,6 +732,7 @@ name = "database"
 version = "0.2.0"
 dependencies = [
  "data-encoding",
+ "jsonschema",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2995,13 +2996,13 @@ version = "0.2.0"
 dependencies = [
  "comrak",
  "crc32fast",
+ "database",
  "domain",
  "pdf-writer",
  "serde",
  "serde_json",
  "skrifa",
  "subsetter",
- "tool-registry",
  "walkdir",
 ]
 
@@ -4138,7 +4139,6 @@ version = "0.2.0"
 dependencies = [
  "database",
  "domain",
- "jsonschema",
  "serde",
  "serde_json",
  "serde_yaml_ng",

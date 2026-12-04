@@ -20,6 +20,12 @@ tar = "0.4"
 # 复用已 vendor 的 data-encoding（HEXLOWER），不手写哈希与编码轮子。
 sha2 = "0.10"
 data-encoding = "2"
+# JSON Schema draft 2020-12 校验门面（jsonschema_lite 下沉落点）：复用维护中
+# 的成熟实现，不手写子集校验器；default-features 关闭远程与文件 $ref 解析，
+# 各 Schema 均为内联文档，外部引用在编译期即拒绝（fail-closed）。版本钉 0.56：
+# 全局门禁环境的 crates.io 走 rsproxy.cn 镜像，其索引对 jsonschema 只镜像到
+# 0.56.0（上游 0.61 镜像滞后），lock/ld vendor 与镜像两条解析路径保持一致。
+jsonschema = { version = "0.56", default-features = false }
 
 [[bin]]
 name = "rp-admin"
