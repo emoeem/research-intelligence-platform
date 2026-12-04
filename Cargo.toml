@@ -148,6 +148,7 @@ crc32fast = { version = "=1.5.5" }
 
 # workspace 内部依赖（模块边界见 security-research-upgrade/architecture-2.0/MODULE_BOUNDARIES.md §8）
 domain = { path = "crates/domain" }
+knowledge-contracts = { path = "crates/knowledge-contracts" }
 database = { path = "crates/database" }
 audit-engine = { path = "crates/audit-engine" }
 resource-engine = { path = "crates/resource-engine" }
@@ -161,7 +162,6 @@ tool-engine = { path = "crates/tool-engine" }
 # DI-1 ADR D1：文档域编排层（Router 只消费两 crate 公开面，不进 tool-engine
 # 内模块——层次倒挂否决项见 D1；成员条目进 lock 是常态事实，wsw-message 同款）。
 document-router = { path = "crates/document-router" }
-knowledge-contracts = { path = "crates/knowledge-contracts" }
 runtime-gateway = { path = "crates/runtime-gateway" }
 context-broker = { path = "crates/context-broker" }
 plugin-registry = { path = "crates/plugin-registry" }

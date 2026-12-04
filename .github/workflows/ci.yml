@@ -113,13 +113,15 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
-      - name: 依赖方向约束（F4 静态检查）
-        # 判据：docs/architecture-3.0/audit-f4/README.md §2（R-LAYER-DIR /
-        # R-OWNER-DIR / R-SAMELAYER-UNSIGNED / R-FOUNDATION-IMPURE /
-        # R-BASELINE-NEW / R-BASELINE-STALE / R-CONTRACT-STALE）。
-        # 违规基线：docs/architecture-3.0/audit-f4/dependency-baseline.json，
-        # 新增违规即失败；基线条目修好后必须同步收口，否则 R-BASELINE-STALE 失败。
-        run: python3 scripts/arch_dep_check.py
+      - name: 三条硬门禁（契约 + 依赖方向 + 单模块独立构建）
+        # REQ-2026-001-06 统一编排器：串接 F2 的 check_contracts（门禁①）、
+        # F4 的 arch_dep_check.py（门禁②）、逐模块 cargo build+test（门禁③）。
+        # 任一失败即退出码非 0，阻止合并。定位信息（契约条目 / 违规边 file:line）
+        # 由上游检查器透传，见 scripts/verify_gates.py。
+        # 门禁②的判据文档见 docs/architecture-3.0/audit-f4/README.md §2；
+        # 违规基线 docs/architecture-3.0/audit-f4/dependency-baseline.json
+        # （新增违规即失败；条目修好后须同步收口，否则 R-BASELINE-STALE 失败）。
+        run: python3 scripts/verify_gates.py
 
       - name: 测试（离线 vendored）
         run: cargo test --offline --workspace
