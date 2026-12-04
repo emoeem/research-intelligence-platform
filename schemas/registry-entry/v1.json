@@ -1,0 +1,460 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "research-platform/schemas/registry-entry/v1.json",
+  "title": "L2 Capability Plane Registry Entry v1",
+  "description": "L2 Capability Plane 统一注册项契约（F3 / REQ-2026-001 p3）。九类注册项 tool / plugin / skill / workflow / mcp_gateway / connector / parser / model_provider / evaluator 共用本契约的公共字段。结构合法不等于可登记：公共字段的语义一致性（生命周期压缩映射、扩展字段白名单、来源一致性）由 crates/registry-plane 的契约测试校验，不属于本 Schema 的职责。authority='external' 的四类（tool/plugin/skill/workflow）只允许在本契约里出现注册元数据与 contract_ref 指针，业务字段（input_schema / manifest_json / definition_json / body_ref 等）一律不得复制进来，其真相永远在 owner 原表。公共模型只承诺跨类的语义一致，不承诺对各类原生状态机的无损可逆映射（plugin 的 12 态压缩为 6 态即是有损映射，反向需查 ext）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "entry_key",
+    "version",
+    "contract_version",
+    "authority",
+    "lifecycle",
+    "governance",
+    "trust_level",
+    "permission_level",
+    "owner_crate",
+    "contract_ref",
+    "content_hash",
+    "rollout_stage",
+    "rollout_percent",
+    "source_system"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "本契约自身的版本。当前只接受 \"1\"。",
+      "const": "1"
+    },
+    "kind": {
+      "description": "注册项类别。九类固定词表，与迁移 035 的 registry_entry.kind CHECK 一致。",
+      "enum": [
+        "tool",
+        "plugin",
+        "skill",
+        "workflow",
+        "mcp_gateway",
+        "connector",
+        "parser",
+        "model_provider",
+        "evaluator"
+      ]
+    },
+    "entry_key": {
+      "description": "注册项稳定标识。默认三段式 domain.name[.subname]（复用 tool-manifest v1 的 id pattern，但去掉「至少两段」的强制，因为 skill 的 active-scan 是单段）。workflow 类例外：保留既有 WF-\\d{2} 形态。两者的 pattern 分派见下方 allOf 首条的 if/else（此处不写 pattern，否则 if/then 只能叠加不能覆盖，WF-03 会被根 pattern 拒掉——已实测）。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "version": {
+      "description": "注册项自身版本，严格 semver。必须严格大于同 (kind, entry_key) 的既有所有版本；拒绝 duplicate 与 downgrade（复用 tool-registry::check_version_comparable 的语义）。需要重发时用 supersedes 指向前一版并升 patch，不提供同版本覆盖入口。",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "contract_version": {
+      "description": "该注册项遵守的公共模型版本，与自身 version 解耦：新增能力只升 version；公共模型（本契约）变更才升 contract_version。",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "authority": {
+      "description": "事实源归属。'external' = 该类已有原表（tool/plugin/skill/workflow），本契约只承载注册元数据与 contract_ref 指针；'registry_entry' = 该类无原表（mcp_gateway/connector/parser/model_provider/evaluator），注册面即唯一事实源。同一 entry_key 不得在两个 authority 之间同时出现。",
+      "enum": ["external", "registry_entry"]
+    },
+    "lifecycle": {
+      "description": "公共生命周期六态。REGISTERED=已登记不可用；VALIDATED=已落地待启用；ENABLED=可用；DISABLED=被关；DEPRECATED=还能用但禁止新建引用；RETIRED=不可逆终态，进入后 rollout_stage 强制 retired。各类原生状态机到六态的压缩映射见方案 §8.2。",
+      "enum": [
+        "REGISTERED",
+        "VALIDATED",
+        "ENABLED",
+        "DISABLED",
+        "DEPRECATED",
+        "RETIRED"
+      ]
+    },
+    "governance": {
+      "description": "治理态四值，词表与 tool.governance / plugin.governance / skill.governance 完全一致，不新造。",
+      "enum": ["ACTIVE", "QUARANTINED", "REJECTED", "ARCHIVED"]
+    },
+    "trust_level": {
+      "description": "信任档五值。合并 plugin.trust_level 四态（official/community/local/remote）与 tool-engine::policy::TrustLevel 三态（audited/registered/untrusted）去重后得到。",
+      "enum": ["official", "audited", "registered", "local", "untrusted"]
+    },
+    "permission_level": {
+      "description": "权限档三值，直接沿用 tool.permission_level 的既有列与词表。",
+      "enum": ["T0", "T1", "T2"]
+    },
+    "owner_crate": {
+      "description": "拥有该注册项实现的 crate。用于 §1.3 的依赖方向约束核对：registry-plane 不得被这些 crate 之外的模块写入。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "contract_ref": {
+      "description": "定位指针。authority='external' 时指向 owner 原表的定位键或 manifest 路径（如 'manifests/tools/rip.doc.parse.yaml' 或 'tool:tool_id=rip.doc.parse'）；authority='registry_entry' 时指向该类契约文件（如 'schemas/mcp-gateway/gateway-contract-v1.json'）。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "content_hash": {
+      "description": "注册项内容的规范化哈希，64 位小写十六进制（sha256）。可由 contract_ref 指向的文件复算校验。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "supersedes": {
+      "description": "可选：本版取代的 entry_id 或 (entry_key@version) 形式的前一版。用于升级审计的 from_version 取值。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 193
+    },
+    "rollout_stage": {
+      "description": "启停与灰度五态。off=已登记不暴露；canary=按 rollout_percent 分流；on=全量；draining=不接新调用等在飞结束；retired=终态。分流契约：选中 ⇔ sha256(entry_id || caller_id) 前 4 字节转 u32 mod 100 < rollout_percent（纯函数，见 registry-plane::rollout::select）。本阶段只保证语义有定义、状态有存储、决策函数有单测，流量切分执行点在 F5 的 MCP Gateway 运行时。",
+      "enum": ["off", "canary", "on", "draining", "retired"]
+    },
+    "rollout_percent": {
+      "description": "灰度百分比 0..100。stage=off 时必须为 0；stage=on 时必须为 100；stage=canary 时为 1..99。该约束由契约测试断言，不用 JSON Schema 的 if/then 表达（错误信息可读性考虑）。",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "source_system": {
+      "description": "写入来源，对齐 tool/plugin/skill 表的既有 source_system 列。reconcile 据此区分事实源：tool-registry 与 rtis-registry（历史脏数据）必须分开统计。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ext": {
+      "description": "各类扩展字段。键名受下方 if/then 分支的 additionalProperties 白名单约束：kind=tool 不允许出现 parser 的 input_formats，反之亦然。扩展字段只存「公共模型表达不了的」，能进公共字段的必须进公共字段。",
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "description": "entry_key 的 pattern 按 kind 分派：workflow 保留 WF-\\d{2}，其余九类走三段式小写。放在 allOf 里用 if/else 而非根 properties.pattern，是因为根 pattern 与分支 pattern 是「同时满足」关系，无法覆盖。",
+      "if": { "properties": { "kind": { "const": "workflow" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "entry_key": { "pattern": "^WF-[0-9]{2}$" }
+        }
+      },
+      "else": {
+        "properties": {
+          "entry_key": { "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "tool" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "external" },
+          "owner_crate": { "const": "tool-registry" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "runtime_type": {
+                "description": "对齐 tool manifest 的 runtime.type：python_worker / podman_host / podman_vm / native_rust。",
+                "enum": ["python_worker", "podman_host", "podman_vm", "native_rust"]
+              },
+              "family": {
+                "description": "对齐 tool-manifest v1 的 family 十三枚举。",
+                "enum": [
+                  "web_http",
+                  "dns_domain",
+                  "network",
+                  "web_analysis",
+                  "source_code",
+                  "mobile_apk",
+                  "binary_reverse",
+                  "document",
+                  "data_processing",
+                  "knowledge",
+                  "evidence",
+                  "utility",
+                  "browser_automation"
+                ]
+              },
+              "probe_type": {
+                "description": "对齐 tool manifest 的 health.probe.type：exec / worker_ping / http_get / none。",
+                "enum": ["exec", "worker_ping", "http_get", "none"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "plugin" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "external" },
+          "owner_crate": { "const": "plugin-registry" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "plugin_kind": {
+                "description": "对齐 plugin.kind 六枚举。",
+                "enum": ["knowledge", "tool", "project", "agent", "workflow", "integration"]
+              },
+              "source_type": {
+                "description": "对齐 plugin-registry::source 的五类分发：local_dir / git / archive / mcp_server / http_api。",
+                "enum": ["local_dir", "git", "archive", "mcp_server", "http_api"]
+              },
+              "lock_sha256": {
+                "description": "plugin 表的 lock_sha256，升级回滚依据。",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "update_pending": {
+                "description": "plugin.state=UPDATE_PENDING 在公共模型里不占新 state，用本标记表达（更新中不改变可用性）。",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "skill" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "external" },
+          "owner_crate": { "const": "intel-db" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "roles": {
+                "description": "skill 表的 roles 逗号分隔串展开为数组（recon / exploit / internal / assess / vuln-scan / plan）。",
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "body_ref": {
+                "description": "skill 表的 body_ref（技能正文定位）。指针，不复制正文。",
+                "type": "string"
+              },
+              "required_tools": {
+                "description": "skill 表的 required_tools 串展开为数组。",
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "workflow" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "external" },
+          "owner_crate": { "const": "workflow-engine" },
+          "entry_key": {
+            "description": "workflow 类保留既有的 WF-\\d{2} 形态（现网 13 行 workflow_id 为 WF-00..WF-12），不走三段式小写 pattern。",
+            "pattern": "^WF-[0-9]{2}$"
+          },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "workflow_int_version": {
+                "description": "workflow_definition.version 的原值（>=1 整数，存储侧每版自增）。公共 version 是它的派生值 'N.0.0'，这是有损映射，需产品批准（方案 §11.3 R3）。",
+                "type": "integer",
+                "minimum": 1
+              },
+              "compat": {
+                "description": "对齐 workflow_definition.compat：graph-v1 / legacy-method-reference。",
+                "enum": ["graph-v1", "legacy-method-reference"]
+              },
+              "node_count": { "type": "integer", "minimum": 0 },
+              "edge_count": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "mcp_gateway" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "registry_entry" },
+          "owner_crate": { "const": "mcp-server" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "transport": {
+                "description": "承载方式。本期现实现是 stdio（crates/mcp-server 用 rmcp），HTTP/SSE 尚未落地。",
+                "enum": ["stdio", "http", "sse"]
+              },
+              "protocol_version": {
+                "description": "MCP 协议版本，如 2025-06-18。由 rmcp 协商，不在本契约内固定。",
+                "type": "string"
+              },
+              "prompt_face": { "type": "boolean" },
+              "resource_face": { "type": "boolean" },
+              "auth_scheme": {
+                "description": "鉴权形态。现实现是单值环境变量 RP_MCP_TOKEN 注入即授权边界，bin 层缺失/空值 fail-closed 拒启 exit 2。不发明 MCP 标准外的认证字段。",
+                "enum": ["env_token", "none"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "connector" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "registry_entry" },
+          "owner_crate": { "const": "registry-plane" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "transport_kind": {
+                "description": "复用 plugin source_type 五值。Connector Hub 在语义上就是 source 的多路复用 + 注册化，不造第二套 source 词表（PRD 风险「假模块化」的反面）。",
+                "enum": ["local_dir", "git", "archive", "mcp_server", "http_api"]
+              },
+              "auth_kind": {
+                "description": "鉴权形态五值，覆盖现有全部接缝。",
+                "enum": ["none", "bearer", "api_key", "oauth2", "mcp_token"]
+              },
+              "egress_policy": {
+                "description": "出网策略。本期只声明，执行点在 runtime-gateway（F5）。",
+                "enum": ["none", "allowlist", "any"]
+              },
+              "operations": {
+                "description": "支持的 operation 子集，取自 connector-contract-v1 的 operation 词表。",
+                "type": "array",
+                "items": { "enum": ["fetch", "verify", "list", "health"] },
+                "uniqueItems": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "parser" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "registry_entry" },
+          "owner_crate": { "const": "document-router" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input_formats": {
+                "description": "接受的扩展名（小写、带点）。与 document-router 的 REQUIRED 九元组不是同一件事：九元组是编译期通道表，本字段是注册面声明。",
+                "type": "array",
+                "items": { "type": "string", "pattern": "^\\.[a-z0-9]+$" },
+                "uniqueItems": true
+              },
+              "requires_ocr": { "type": "boolean" },
+              "worker_capability": {
+                "description": "对应 Python worker 的 CAPABILITIES 声明项（如 parse.markdown）。8 个 worker 实测：catalog 2 / embedding 5 / evaluation 3 / extension_audit 1 / parsing 4 / stix_decoder 0 / stix_interop 2 / tls_inspect 0。",
+                "type": "string"
+              },
+              "ocr_provider": {
+                "description": "requires_ocr=true 时必填，指向 intel-db::parser::OCRProvider 的注册项 entry_key。语义约束由契约测试断言。",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": ["ext"]
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "model_provider" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "registry_entry" },
+          "owner_crate": { "const": "agent-engine" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["api_style", "models"],
+            "properties": {
+              "api_style": {
+                "description": "聊天气接口形态。OpenAiCompatibleProvider 已兼容 DeepSeek/Moonshot/OpenAI/Ollama，故 openai-compatible 是当前唯一可实现的形态。",
+                "enum": ["openai-compatible", "anthropic-messages", "local-gguf"]
+              },
+              "models": {
+                "description": "该 provider 下可路由的 model id 列表。agent-engine 的 pins.model_provider + pins.model_id 组合定位到这里的某一项。",
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "uniqueItems": true
+              },
+              "max_output_tokens": {
+                "description": "单次补全的输出上限，对应 ChatProvider::complete 的 max_output_tokens 参数上界。",
+                "type": "integer",
+                "minimum": 1
+              },
+              "base_url_env": {
+                "description": "base_url 的环境变量名（不存凭据、不存 URL 明文，对齐 pins 的「不存凭据」纪律）。",
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "evaluator" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "authority": { "const": "registry_entry" },
+          "owner_crate": { "const": "research-engine" },
+          "ext": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dimensions", "subject_kinds"],
+            "properties": {
+              "dimensions": {
+                "description": "评测维度。现实现 evaluate.knowledge 的九项里六项确定性可判、三项计入 unassessed_dimensions。",
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "completeness",
+                    "evidence_coverage",
+                    "citation_integrity",
+                    "provenance_coverage",
+                    "consistency",
+                    "freshness",
+                    "accuracy",
+                    "source_quality",
+                    "reproducibility"
+                  ]
+                },
+                "uniqueItems": true
+              },
+              "subject_kinds": {
+                "description": "可评测对象类型，对应 SubjectKind 三值与 canonical_prefix（syn- / cite- / plan-）。",
+                "type": "array",
+                "items": { "enum": ["Synthesis", "Citation", "Plan"] },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "canonical_prefix": {
+                "description": "subject_id 前缀。syn- / cite- / plan-。",
+                "type": "string"
+              },
+              "default_verdict": {
+                "description": "默认判定。现实现恒 INCOMPLETE 是诚实状态（证据不足即不通过），不是缺陷；注册时必须显式声明，避免后续被当成 bug 修掉。",
+                "enum": ["COMPLETE", "INCOMPLETE", "FAILED"]
+              }
+            }
+          }
+        },
+        "required": ["ext"]
+      }
+    }
+  ]
+}

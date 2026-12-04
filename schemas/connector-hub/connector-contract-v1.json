@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "research-platform/schemas/connector-hub/connector-contract-v1.json",
+  "title": "Connector Hub Contract v1",
+  "description": "Connector Hub 的对外可序列化契约（F3 / REQ-2026-001 p3 的 a5）。事实说明：全仓 grep 'ConnectorHub' / 'connector_hub' 零命中，'connector' 的命中全是 TLS 语义（crates/wsw-poc 的 HttpsConnectorBuilder、crates/wsw-runtime 的 AuditedConnector / tls_connector）——Connector Hub 在仓里不存在，本契约是定义新面。设计取舍：transport_kind 五值直接复用 crates/plugin-registry/src/source/mod.rs 的 Source trait 分发词表（local_dir / git / archive / mcp_server / http_api），因为 Connector Hub 在语义上就是「Source 的多路复用 + 注册化」；另造一套 source 词表会形成第二套协议解析与派发器，正是 PRD 风险表里「假模块化」的形态。本文件只固定 (operation, 入参, 出参, 错误码)，不固定传输、不固定连接池、不固定限流实现——换实现不改本文件。结构说明：request 的字段集在根 properties 里一次性声明并 additionalProperties:false，各 if/then 分支只追加 required 与互斥约束，不重复定义 request——否则 allOf 里多个分支的 additionalProperties:false 会互相排斥（实测：http_api 分支会拒掉 fetch 分支的 max_bytes）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol_version", "connector_id", "transport_kind", "auth_kind", "operation", "correlation", "request"],
+  "properties": {
+    "protocol_version": { "const": "1" },
+    "connector_id": {
+      "description": "对应 registry_entry 里 kind='connector' 且 authority='registry_entry' 的 entry_key，如 http.api.v1。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "transport_kind": {
+      "description": "复用 plugin source_type 五值。分发实现见 plugin_registry::source::{fetch, verify}。",
+      "enum": ["local_dir", "git", "archive", "mcp_server", "http_api"]
+    },
+    "auth_kind": {
+      "description": "鉴权形态。值为 none 时不得出现 auth 块（契约测试断言）；api_key / bearer / oauth2 的凭据本身不进本契约——只在部署侧注入，契约里只出现 env 变量名（对齐 agent-engine pins 的「不存凭据」纪律）。",
+      "enum": ["none", "bearer", "api_key", "oauth2", "mcp_token"]
+    },
+    "operation": {
+      "description": "四操作，与 plugin_registry::source::Source trait 的 verify/fetch 两方法 + 注册面需要的 list/health 对齐。",
+      "enum": ["fetch", "verify", "list", "health"]
+    },
+    "correlation": { "$ref": "#/$defs/correlation" },
+    "target": {
+      "description": "本地落地目标。fetch 必填。必须是任务 in/ 目录内的相对名（D-TC-06：宿主绝对路径不进契约）。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "auth": {
+      "description": "凭据的**引用**而非值。只允许给环境变量名或 vault 键名。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "header": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "vault_key": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "anyOf": [{ "required": ["env"] }, { "required": ["vault_key"] }]
+    },
+    "request": {
+      "description": "操作入参。字段集是下面各操作的并集，靠 allOf 的 required / not-required 约束按 operation 与 transport_kind 收窄。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "description": "仅 transport_kind=http_api 使用。仅 http/https。",
+          "type": "string",
+          "pattern": "^https?://",
+          "maxLength": 2048
+        },
+        "method": { "enum": ["GET", "HEAD"] },
+        "expected_status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "source_ref": {
+          "description": "非 http_api 的 source 引用：local_dir 用仓库相对路径；git 用 repo url；archive 用归档相对名；mcp_server 用启动命令（现实现仅支持数组首元素形态，URL 形态返回 endpoint_form_unsupported）。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "shallow": { "type": "boolean" },
+        "max_bytes": {
+          "description": "fetch 的响应体上限，对齐 tool manifest 的 resources.max_output_bytes 语义。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8388608
+        },
+        "expected_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "expected_manifest_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "timeout_ms": {
+          "description": "对齐 tool manifest 的 health.probe.timeout_ms 语义。",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "auth_kind 与 auth 块的一致性：none 不得带 auth；非 none 必须带 auth（无法定位凭据时宁可拒绝，不猜）。",
+      "if": { "properties": { "auth_kind": { "const": "none" } }, "required": ["auth_kind"] },
+      "then": { "not": { "required": ["auth"] } },
+      "else": { "required": ["auth"] }
+    },
+    {
+      "description": "transport_kind=http_api ⇔ request.url；其余 transport ⇔ request.source_ref。用 not+required 表达互斥，避免重复定义 request。",
+      "if": { "properties": { "transport_kind": { "const": "http_api" } }, "required": ["transport_kind"] },
+      "then": {
+        "properties": {
+          "request": { "required": ["url"], "not": { "required": ["source_ref"] } }
+        }
+      },
+      "else": {
+        "properties": {
+          "request": { "required": ["source_ref"], "not": { "required": ["url"] } }
+        }
+      }
+    },
+    {
+      "description": "operation=fetch 必须有落地目标与字节上限。",
+      "if": { "properties": { "operation": { "const": "fetch" } }, "required": ["operation"] },
+      "then": {
+        "required": ["target"],
+        "properties": { "request": { "required": ["max_bytes"] } }
+      }
+    },
+    {
+      "description": "operation=verify 的可选校验依据至少给一个（都给也允许，两者都要过）。",
+      "if": { "properties": { "operation": { "const": "verify" } }, "required": ["operation"] },
+      "then": {
+        "properties": {
+          "request": {
+            "anyOf": [{ "required": ["expected_sha256"] }, { "required": ["expected_manifest_id"] }]
+          }
+        }
+      }
+    },
+    {
+      "description": "operation=health 不应带落地目标。",
+      "if": { "properties": { "operation": { "const": "health" } }, "required": ["operation"] },
+      "then": { "not": { "required": ["target"] } }
+    }
+  ],
+  "$defs": {
+    "correlation": {
+      "description": "关联锚，与 gateway-contract-v1 及 schemas/research-capability/*.json 同口径（run_id + trace_id 必填）。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "trace_id"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trace_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "task_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "plugin_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "correlation_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": "1",
+  "kind": "model_provider",
+  "entry_key": "openai.compatible",
+  "version": "1.0.0",
+  "contract_version": "1.0.0",
+  "authority": "registry_entry",
+  "lifecycle": "ENABLED",
+  "governance": "ACTIVE",
+  "trust_level": "official",
+  "permission_level": "T0",
+  "owner_crate": "agent-engine",
+  "contract_ref": "schemas/registry-entry/v1.json",
+  "content_hash": "0db5f5c6700c88064773e88098c627caed8c7e5e859c4b25118627822a9518d9",
+  "rollout_stage": "on",
+  "rollout_percent": 100,
+  "source_system": "registry-plane",
+  "ext": {
+    "api_style": "openai-compatible",
+    "models": [
+      "deepseek-chat",
+      "deepseek-reasoner",
+      "moonshot-v1-8k",
+      "gpt-4o-mini",
+      "qwen2.5-7b-instruct"
+    ],
+    "max_output_tokens": 8192,
+    "base_url_env": "OPENAI_BASE_URL"
+  }
+}

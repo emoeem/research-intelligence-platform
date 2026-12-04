@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "research-platform/schemas/mcp-gateway/gateway-contract-v1.json",
+  "title": "MCP Gateway Contract v1",
+  "description": "MCP Gateway 的对外可序列化契约（F3 / REQ-2026-001 p3 的 a5）。本文件只固定「(face, 入参, 出参, 错误码) 四元组」，不固定传输方式（stdio / http / sse）、不固定序列化框架、不固定进程模型——所以实现可替换：现实现是 crates/mcp-server 基于 rmcp 的 stdio 服务面，换掉它不需要改本文件。事实说明：全仓 grep 'mcp_gateway' / 'MCP Gateway' 零命中，本契约是定义新面，不是对既有接口的补文档。鉴权沿用现实现语义：单值环境变量 RP_MCP_TOKEN 注入即授权边界，缺失或空值 fail-closed 拒启；不发明 MCP 标准外的认证字段（旧 _meta.rp.auth 已在协议层退役）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol_version", "gateway_id", "face", "correlation", "request"],
+  "properties": {
+    "protocol_version": { "const": "1" },
+    "gateway_id": {
+      "description": "对应 registry_entry 里 kind='mcp_gateway' 且 authority='registry_entry' 的 entry_key，如 rip.mcp.default。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "face": {
+      "description": "对外面。六条与现实现一一对应：tools_list / tools_schema / run_tool / run_status / cancel_run / resources_list / prompts_list。其中 tools_list 为六条固定 rip.* 前段 + 注册面 tool 表逐行投影 rip.<tool_id>（每条含必需 name 与 inputSchema）；run_tool 经 crates/mcp-server/src/dispatch.rs 按 runtime.type 四分支派发。",
+      "enum": [
+        "tools_list",
+        "tools_schema",
+        "run_tool",
+        "run_status",
+        "cancel_run",
+        "resources_list",
+        "prompts_list"
+      ]
+    },
+    "caller": {
+      "description": "调用方身份。用于 registry-plane::rollout::select 的分流输入与 authz 判定。caller_id 必须是稳定标识（部署方给定），不得用会话 id 或随机数。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caller_id"],
+      "properties": {
+        "caller_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "permission_ceiling": {
+          "description": "调用方 token 覆盖的权限上界。缺省 T0 且 trust 缺省 registered（不放大：缺省取最保守值）。",
+          "enum": ["T0", "T1", "T2"]
+        },
+        "trust_ceiling": {
+          "enum": ["official", "audited", "registered", "local", "untrusted"]
+        }
+      }
+    },
+    "correlation": { "$ref": "#/$defs/correlation" },
+    "request": {
+      "description": "按 face 分支的入参。刻意保持 additionalProperties:false，未知字段一律拒绝——契约不接受「多带点没关系」。",
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "face": { "const": "tools_list" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lifecycle_filter": {
+                "description": "只列这些生命周期。缺省 ['ENABLED']。对齐 tool.lifecycle 词表。",
+                "type": "array",
+                "items": { "enum": ["REGISTERED", "VALIDATED", "ENABLED", "DISABLED", "DEPRECATED", "RETIRED"] },
+                "uniqueItems": true
+              },
+              "rollout_filter": {
+                "description": "只列处于这些灰度阶段的项。缺省 ['on','canary']——off/retired 对外不可见。这是 F3 灰度语义在 MCP 面上的唯一落点（执行在 F5）。",
+                "type": "array",
+                "items": { "enum": ["off", "canary", "on", "draining", "retired"] },
+                "uniqueItems": true
+              },
+              "include_schema": {
+                "description": "true 时每条带 inputSchema。现实现缺省 false（工具名不带描述，完整元数据走 tools_schema），保持一致。",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "tools_schema" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tool_id"],
+            "properties": {
+              "tool_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "version": {
+                "description": "省略取 current 版本（tool_version.status='current'）。",
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "run_tool" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tool_id", "tool_version", "input"],
+            "properties": {
+              "tool_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "tool_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+              "input": {
+                "description": "按 tool 的 input_schema 校验。宿主路径不得进入本字段（D-TC-06：input_path 只接受任务 in/ 目录内的相对名）。",
+                "type": "object"
+              },
+              "deadline_ms": {
+                "description": "调用方给的截止时间戳（毫秒）。超出 tool manifest 的 resources.timeout_seconds 时以较小者为准。",
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "run_status" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["run_id"],
+            "properties": { "run_id": { "type": "string", "minLength": 1, "maxLength": 128 } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "cancel_run" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["run_id"],
+            "properties": {
+              "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "reason": { "type": "string", "minLength": 1, "maxLength": 512 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "resources_list" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "uri_prefix": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "face": { "const": "prompts_list" } }, "required": ["face"] },
+      "then": {
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 128 } }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "correlation": {
+      "description": "关联锚，对齐 schemas/research-capability/*.json 的 $defs.correlation 与 domain::ids.rs 口径（迁移 015 的 trace_id 列同口径）。run_id 与 trace_id 必填，其余可选。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "trace_id"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trace_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "task_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workflow_run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "agent_run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "correlation_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    }
+  }
+}
