@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "description": "F5 Security Pack 域耦合挂账基线：core crate 源码里硬编码 domain 私有面的 5 处语义耦合（C-1~C-5）。迁移 S1~S5 每完成一步命中减 1，全部完成后 arch_domain_coupling_check.py 退出码 0。",
+  "entries": [
+    {
+      "rule": "DC-C1",
+      "coupling": "C-1",
+      "location": "crates/context-broker/src/sources/rtis.rs",
+      "patterns": [
+        "\"poc\"",
+        "poc search",
+        "poc get"
+      ],
+      "owner": "architect",
+      "disposition": "S3 完成后消除：协议抽象为 ExternalKnowledgeSource 契约，'poc search/get' 收敛为契约方法",
+      "note": "载体已是 Rust rt（2026-12-03 换载体），只差协议字面量。"
+    },
+    {
+      "rule": "DC-C2",
+      "coupling": "C-2",
+      "location": "crates/verification-engine/src/provider.rs",
+      "patterns": [
+        "integrations/rtis/rt\\.py",
+        "\"python3\""
+      ],
+      "owner": "architect",
+      "disposition": "S4 完成后消除：rt.py -> rt 二进制（跟随 C-1 统一载体），python3 -> 直接 spawn rt",
+      "note": "唯一还停在 Python 载体的。"
+    },
+    {
+      "rule": "DC-C3",
+      "coupling": "C-3",
+      "location": "crates/search-engine/src/index.rs",
+      "patterns": [
+        "FROM poc",
+        "FROM k_meta",
+        "JOIN k_meta",
+        "name='k_meta'",
+        "name = 'k_meta'"
+      ],
+      "owner": "architect",
+      "disposition": "S2 完成后消除：domain 新增 rt poc export-index 产出中性索引，core 改读中性索引不读私有表",
+      "note": "直读 domain 私有表 poc/k_meta schema（SQL FROM/JOIN/表存在性探测），最硬耦合。字段命名（poc_category 等）不在本规则：core 索引表自身也用该命名，且中性索引可保留同名字段。"
+    },
+    {
+      "rule": "DC-C4",
+      "coupling": "C-4",
+      "location": "crates/agent-engine/src/bin/rp-agent.rs",
+      "patterns": [
+        "PathBuf::from\\(\"integrations/rtis\"\\)"
+      ],
+      "owner": "architect",
+      "disposition": "S5 完成后消除：装配点默认值改为环境变量派生，缺省不激活 RtisSource",
+      "note": "装配层默认路径，随 C-1 迁移。"
+    },
+    {
+      "rule": "DC-C5",
+      "coupling": "C-5",
+      "location": "crates/intel-db/src/batch_review.rs",
+      "patterns": [
+        "integrations/rtis/curation/k_meta_overlay\\.json",
+        "integrations/rtis/knowledge\\.db",
+        "fn write_rtis_overlay_atomic"
+      ],
+      "owner": "architect",
+      "disposition": "S1 完成后消除：write_rtis_overlay_atomic 迁到 rtis-kit，core 改读 RIP_DOMAIN_EXPORT 指向的 overlay 产物",
+      "note": "core 写 domain 目录，反向数据流，最高危。"
+    }
+  ]
+}
