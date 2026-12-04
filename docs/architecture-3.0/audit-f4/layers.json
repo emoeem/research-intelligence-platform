@@ -163,6 +163,11 @@
       "layer": 2,
       "owner": "core",
       "role": "情报核编排面（parser/embed_worker/gov_worker/search/run_manifest/candidate_semantic/bench + 5 CLI）：组合 L2 能力、驱动 intel-db 仓储；V-01 拆分产物"
+    },
+    "registry-plane": {
+      "layer": 1,
+      "owner": "core",
+      "role": "F3 通用注册面（registry_entry 四表 + 注册/升级/下线/灰度四动作 + 同事务审计 + reconcile）"
     }
   },
   "pythonModules": {
@@ -359,6 +364,21 @@
       "edge": "unified-search -> knowledge-orchestrator",
       "layer": 2,
       "reason": "统一检索面复用 orchestrator 的 PG 检索实现（BM25/向量/RRF）与嵌入配置；orchestrator 不得反向依赖 unified-search。"
+    },
+    {
+      "edge": "registry-plane -> database",
+      "layer": 1,
+      "reason": "注册面四表建在 database 上：registry_entry/ext/rollout/contract_test；只做仓储读写，不持有连接池策略。"
+    },
+    {
+      "edge": "registry-plane -> audit-engine",
+      "layer": 1,
+      "reason": "注册/升级/下线/灰度四动作在同一事务内落审计事件（036 触发器兜底 + 应用层 emit 双轨）。"
+    },
+    {
+      "edge": "registry-plane -> domain",
+      "layer": 1,
+      "reason": "注册项身份与九类 kind 复用 domain 的类型口径；domain 零依赖不回指。"
     }
   ],
   "devEdges": {
