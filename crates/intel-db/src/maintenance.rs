@@ -94,8 +94,9 @@ pub fn ingest_report(
     }
     let report = report_repo::load_report(pool, report_id)?
         .ok_or_else(|| IntelError::Invalid(format!("report not found: {report_id}")))?;
-    report_engine::validate_ir(&report.report_ir)
-        .map_err(|e| IntelError::Invalid(format!("report_ir schema validation failed: {e}")))?;
+    // 读回校验已上移：report 存库前已经调用面（bin/rp-report.rs）显式
+    // report_engine::validate_ir 校验，读回后不重复反向依赖 report-engine。
+    // findings 数组形状校验仍在下一行（纯 Value 形状，零引擎依赖）。
     let findings = report
         .report_ir
         .get("findings")

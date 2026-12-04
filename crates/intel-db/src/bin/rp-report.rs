@@ -364,6 +364,8 @@ fn generate_report(args: &Args) {
         &artifact_refs,
     )
     .unwrap_or_else(|error| die("report_build_failed", &error));
+    report_engine::validate_ir(&report_ir)
+        .unwrap_or_else(|error| die("report_ir_invalid", &error));
     let stored = intel_db::report_repo::store_report(
         &pg_pool,
         &intel_db::report_repo::StoreReportInput {

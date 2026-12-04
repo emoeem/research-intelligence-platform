@@ -7,6 +7,8 @@
 //!
 //! 分层纪律：report-engine 纯函数零 I/O（只出 IR 与渲染字节），持久化全部在本层；
 //! 本层只收 `serde_json::Value`（不引 report-engine 类型——避免 crate 反向依赖）。
+//! 写前校验职责已上移至调用面（bin/rp-report.rs 在 store_report 前显式调
+//! `report_engine::validate_ir`），本层不再反向依赖 report-engine。
 //! RTIS 零接触：report_ir 内 `rtis://` 引用只读透传零解析（6A 红线 4 词形）。
 
 use crate::{IntelError, IntelResult, PgPool};
@@ -25,7 +27,7 @@ pub struct FormatExportEntry {
     pub exported_at: String,
 }
 
-/// 报告写入输入（report_ir 为 Report IR v1 JSON 值）。
+/// 报告写入输入（report_ir 为 Report IR v1 JSON 值，调用面已 schema 校验）。
 #[derive(Debug, Clone)]
 pub struct StoreReportInput {
     /// 任务稳定 ID 引用（非跨库 FK）。
@@ -55,8 +57,9 @@ pub fn store_report(pool: &PgPool, input: &StoreReportInput) -> IntelResult<Stor
     if input.task_id.trim().is_empty() {
         return Err(IntelError::Invalid("task_id must be non-empty".to_string()));
     }
-    report_engine::validate_ir(&input.report_ir)
-        .map_err(|error| IntelError::Invalid(format!("report_ir invalid: {error}")))?;
+    // 写前校验已上移至调用面（bin/rp-report.rs 在 store_report 前显式调
+    // report_engine::validate_ir）。本层只做零引擎依赖的 Value 形状校验：
+    // task_id 非空 + report_id 提取 + task_ref 一致性，不再反向依赖 report-engine。
     let report_id = input
         .report_ir
         .get("report_id")
