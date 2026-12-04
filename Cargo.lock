@@ -1831,6 +1831,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "knowledge-contracts"
+version = "0.2.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3066,7 +3075,7 @@ dependencies = [
  "domain",
  "serde",
  "serde_json",
- "tool-registry",
+ "sha2 0.10.9",
 ]
 
 [[package]]
