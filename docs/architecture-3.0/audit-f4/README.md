@@ -19,6 +19,7 @@ F1 把 29 个 crate 分了四层并给出 8 条有效违规（04 §6），但**�
 | `02-static-check.md` | 检查器设计、规则编号、接入构建流程、负控记录 | a2 |
 | `03-violation-registry.md` | 现存违规逐条登记：本期修复 / 挂账+期限 | a3 |
 | `04-history-retrieval.md` | 历史结论检索（沿用/推翻/无命中） | c-history |
+| `05-plan.md` | **方案正文**：现状与边界、数据模型、契约、失败与回滚、取舍、给测试/研发的交接 | a1–a3 总纲 |
 | `layers.json` | **唯一权威**分层数据（29 crate + 12 Python 模块 + 18 条同层契约） | a1/a2/a3 |
 | `dependency-baseline.json` | 违规基线（8 条），CI 判定依据 | a2/a3 |
 | `verify/f4_acceptance_probe.py` | 验收探针，`<a1\|a2\|a3\|c-history>` 各一条 | a1–a3 |
