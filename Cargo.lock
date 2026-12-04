@@ -1825,6 +1825,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "knowledge-contracts"
+version = "0.2.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "knowledge-orchestrator"
 version = "0.2.0"
 dependencies = [
