@@ -46,24 +46,62 @@ fn git(args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-/// 内核七个 crate 在本分支 vs main 上**零改动**。
+/// 内核七个 crate 的 src 实现与基线快照逐 blob 一致（a3 的机器判据）。
+///
+/// 为什么比较 blob 快照而不是 `git diff main..HEAD`：本判据要在**合并之后**仍然
+/// 成立。合入 main 后 `main..HEAD` 恒为空，diff 判据会变成永远绿的装饰品；
+/// 而看工作区 `git status` 又会把与本卡无关的环境 WIP（其它人在改内核 crate）
+/// 算成违规。blob 快照对准的是「已提交的内核 src 内容」，与分支拓扑无关。
 #[test]
-fn kernel_crates_are_untouched_by_this_branch() {
-    let mut args: Vec<&str> = vec!["diff", "--stat", "main..HEAD", "--"];
-    args.extend(KERNEL_CRATES);
-    let diff = git(&args);
+fn kernel_src_matches_baseline() {
+    let root = repo_root();
+    let baseline_path = root.join("docs/architecture-3.0/audit-f3/kernel-src-baseline.json");
+    let baseline: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&baseline_path).expect("读基线快照"))
+            .expect("基线快照必须是合法 JSON");
+    let expected = baseline["files"]
+        .as_object()
+        .expect("基线快照必须有 files 对象");
 
-    let mut args: Vec<&str> = vec!["status", "--porcelain", "--"];
+    let mut args: Vec<&str> = vec!["ls-tree", "-r", "HEAD", "--"];
     args.extend(KERNEL_CRATES);
-    let dirty = git(&args);
+    let listing = git(&args);
+
+    let mut actual: std::collections::BTreeMap<String, String> = Default::default();
+    for line in listing.lines() {
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split_whitespace();
+        let _mode = parts.next();
+        let _typ = parts.next();
+        let Some(sha) = parts.next() else { continue };
+        if path.ends_with(".rs") {
+            actual.insert(path.to_string(), sha.to_string());
+        }
+    }
+
+    let mut changed = Vec::new();
+    for (path, sha) in expected {
+        let want = sha.as_str().unwrap_or_default();
+        match actual.get(path) {
+            Some(got) if got == want => {}
+            Some(got) => changed.push(format!("  M {path} (blob {got} != {want})")),
+            None => changed.push(format!("  D {path}")),
+        }
+    }
+    for path in actual.keys() {
+        if !expected.contains_key(path) {
+            changed.push(format!("  A {path}"));
+        }
+    }
 
     assert!(
-        diff.trim().is_empty(),
-        "内核 crate 相对 main 有改动，a3「不改内核」不成立:\n{diff}"
-    );
-    assert!(
-        dirty.trim().is_empty(),
-        "内核 crate 工作区有未提交改动，a3 判据不成立:\n{dirty}"
+        changed.is_empty(),
+        "内核 src 已偏离基线快照（a3「新增注册项不改内核实现」不成立）:\n{}\n\
+         确需改动内核实现时，请在 PR 说明里写清理由并更新 {}",
+        changed.join("\n"),
+        baseline_path.display()
     );
 }
 
@@ -143,16 +181,53 @@ fn manifest_missing_required_field_is_rejected() {
     let _ = std::fs::remove_file(&tmp);
 }
 
-/// 内核清单文件本身未见改动（防止有人把「新增能力」偷塞进内核 crate 的
-/// 白名单里绕过本判据）。
+/// 内核既有清单未被改动：新增能力应新增文件，而不是把条目塞进既有内核清单。
+///
+/// 同样用已提交内容比对，不看工作区（理由见上一条测试）。基线记录的是内核
+/// 清单目录下每个文件的内容哈希；新增自有清单文件（manifests/tools/rip.net.*）
+/// 不在内核清单基线范围内，因此不受影响。
 #[test]
 fn kernel_manifests_are_not_edited() {
-    let mut args: Vec<&str> = vec!["status", "--porcelain", "--"];
+    let root = repo_root();
+    let baseline_path = root.join("docs/architecture-3.0/audit-f3/kernel-manifest-baseline.json");
+    let baseline: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&baseline_path).expect("读清单基线快照"))
+            .expect("清单基线必须是合法 JSON");
+    let expected = baseline["files"]
+        .as_object()
+        .expect("清单基线必须有 files 对象");
+
+    let mut args: Vec<&str> = vec!["ls-tree", "-r", "HEAD", "--"];
     args.extend(["manifests/tools", "manifests/plugins"]);
-    let dirty = git(&args);
+    let listing = git(&args);
+
+    let mut actual: std::collections::BTreeMap<String, String> = Default::default();
+    for line in listing.lines() {
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split_whitespace();
+        let _mode = parts.next();
+        let _typ = parts.next();
+        let Some(sha) = parts.next() else { continue };
+        actual.insert(path.to_string(), sha.to_string());
+    }
+
+    let mut changed = Vec::new();
+    for (path, sha) in expected {
+        let want = sha.as_str().unwrap_or_default();
+        match actual.get(path) {
+            Some(got) if got == want => {}
+            Some(got) => changed.push(format!("  M {path} (blob {got} != {want})")),
+            None => changed.push(format!("  D {path}")),
+        }
+    }
+
     assert!(
-        dirty.trim().is_empty(),
-        "既有清单被改动（新增能力应新增文件而不是改既有清单）:\n{dirty}"
+        changed.is_empty(),
+        "内核既有清单被改动（新增能力应新增清单文件，而不是改既有条目）:\n{}\n\
+         确需改动请在 PR 说明里写清理由并更新 {}",
+        changed.join("\n"),
+        baseline_path.display()
     );
-    let _ = Path::new(".");
 }
