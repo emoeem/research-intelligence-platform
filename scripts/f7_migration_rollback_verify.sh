@@ -10,8 +10,8 @@ fi
 [ -x "$SQLITE3" ] || { echo "FAIL: sqlite3 不可用"; exit 2; }
 
 # 主库与迁移目录（可用参数覆盖）
-SRC_DB="${1:-/media/emo/code/pensting/research-platform/migrations/platform.db}"
-MIG_DIR="${2:-/media/emo/code/pensting/research-platform/.agents/worktrees/REQ-2026-001-03-076c1b5d/migrations}"
+SRC_DB="${1:-/media/emo/code/pensting/rip-core/migrations/platform.db}"
+MIG_DIR="${2:-/media/emo/code/pensting/rip-core/.agents/worktrees/REQ-2026-001-03-076c1b5d/migrations}"
 
 [ -f "$SRC_DB" ] || { echo "FAIL: 主库不存在 $SRC_DB"; exit 2; }
 [ -f "$MIG_DIR/035_registry_entry.sql" ] || { echo "FAIL: 迁移 035 不存在"; exit 2; }

@@ -72,7 +72,7 @@ def static_flags(value: str | None) -> list[str]:
 def safe_local_path(raw: str | None, root: Path) -> tuple[str, Path | None]:
     if not raw:
         return "missing", None
-    alias = "/media/emo/code/pensting/research-platform"
+    alias = "/media/emo/code/pensting/rip-core"
     normalized = raw.replace(alias, str(root))
     candidate = Path(normalized).expanduser()
     try:

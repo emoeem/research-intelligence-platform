@@ -8,7 +8,7 @@
   "description": "触发已安装知识插件的 update-check 与受控摄取（dry-run/幂等键/限额/重试/部分失败报告），可选候选资源映射",
   "runtime": {
     "type": "native_rust",
-    "binary": "/media/emo/code/pensting/research-platform/target/release/rp-plugin",
+    "binary": "/media/emo/code/pensting/rip-core/target/release/rp-plugin",
     "binary_sha256": "a19f194fa4f0adc71897ccbf7d869801ef6a7530bebf6278ff8ac1285e4ff4eb",
     "subcommand": "sync"
   },

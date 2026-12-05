@@ -4,7 +4,7 @@
 # 令牌：.rp-mcp-token（gitignored，600）= rp-admin key-gen 签发的 rp1_ 钥明文；
 # 轮换 = 重发钥 → 覆写该文件 → 客户端重连。凭据纪律：钥不进仓库。
 set -euo pipefail
-REPO="/media/emo/code/pensting/research-platform"
+REPO="/media/emo/code/pensting/rip-core"
 
 # 授权边界（MA-1 D2：非空即授权；sha256 → caller JOIN 在 rp-mcp 启动时解析
 # ——吊销 = 七协作工具 fail-closed，目录 rip.* 零影响）。

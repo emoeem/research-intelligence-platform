@@ -8,7 +8,7 @@
  "description": "nikto Web 服务器配置缺陷扫描（宿主 shim 恢复标准 PATH）",
  "runtime": {
   "type": "native_rust",
-  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/nikto.sh",
+  "binary": "/media/emo/code/pensting/rip-core/tools/host-wrappers/nikto.sh",
   "binary_sha256": "42570b43c257c1f9526ecd89494ba2df04b888f347bd90a8197ea1c5bb443629",
   "argv_template": [
    "-h",

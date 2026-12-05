@@ -1,7 +1,7 @@
 /* zcode-workflow
 name: rip3-p5-finish
 description: "RIP3 Phase 5 续作收官：P5-8 收口 CI 确认（实施已由 092d46e8 会话预收口入库：实拍链六步 PASS + 集成测试 2 条 + 批次报告，本工作流只做收口确认与兜底修复）→ P5-9 三子批（Workflow 模板与画布 / Evidence 与 Coverage 页面 / 本地靶场实拍与端到端验收）→ Phase 5 RELEASE（编排面全量门禁复测 + RELEASE 报告 + HANDOVER 勾销）。每子批自动化入库（显式 add + 中文长描述 commit + push 重试 + CI watch），收口经编排面确定性门禁复测与 HEAD CI 确认，受阻处置站逐段内建。接手断点 docs/HANDOVER-P5-WIP.md。"
-whenToUse: "P5-0 至 P5-8 已收口（P5-8 收口批 092d46e8）后，驱动 Phase 5 剩余全部内容（P5-8 收口确认 → P5-9 → RELEASE）的自主收官；仓库根 /media/emo/code/pensting/research-platform。取代 rip3-finish 工作流中 Phase 5 段的粗粒度 brief。"
+whenToUse: "P5-0 至 P5-8 已收口（P5-8 收口批 092d46e8）后，驱动 Phase 5 剩余全部内容（P5-8 收口确认 → P5-9 → RELEASE）的自主收官；仓库根 /media/emo/code/pensting/rip-core。取代 rip3-finish 工作流中 Phase 5 段的粗粒度 brief。"
 scope: project
 */
 
@@ -50,7 +50,7 @@ interface WorkflowReport {
   notCovered: string[];
 }
 
-const REPO = "/media/emo/code/pensting/research-platform";
+const REPO = "/media/emo/code/pensting/rip-core";
 
 /** 仓库根确定性命令面（bash -lc 定位仓库根；argv 携带运行时值）。 */
 function repo(cmd: string, timeoutMs?: number) {

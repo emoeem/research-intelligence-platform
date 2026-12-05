@@ -1083,7 +1083,7 @@
     {
       "capability_id": "security.semgrep",
       "provider": "Semgrep OSS via uv",
-      "executable_path": "/media/emo/code/pensting/research-platform/target/debug/rp-semgrep-guard",
+      "executable_path": "/media/emo/code/pensting/rip-core/target/debug/rp-semgrep-guard",
       "version": {
         "normalized": "1.187.0",
         "raw": "Semgrep 1.187.0; native guard 0.1.0"

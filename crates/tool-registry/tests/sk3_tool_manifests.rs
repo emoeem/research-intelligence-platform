@@ -498,7 +498,7 @@ fn sk3_python_worker_venv_shapes_accept() {
     // 正例：绝对路径形态。
     let mut absolute = python_worker_doc();
     absolute["runtime"]["venv"] = serde_json::json!({
-        "path": "/media/emo/code/pensting/research-platform/workers/python/.venv",
+        "path": "/media/emo/code/pensting/rip-core/workers/python/.venv",
         "direct_deps": ["numpy"]
     });
     validate_static(&absolute, &Options::default())

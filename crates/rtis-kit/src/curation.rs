@@ -2151,7 +2151,7 @@ mod tests {
     fn norm_resolves_dotdot_lexically_even_when_missing() {
         // 关键回归：canonicalize 失败后若原样返回，`root/../../etc/passwd` 的字符串
         // 前缀仍是 root，越界检查会整条失效
-        let root = Path::new("/media/emo/code/pensting/research-platform");
+        let root = Path::new("/media/emo/code/pensting/rip-core");
         let cand = root.join("../../etc/passwd");
         assert!(!within(root, &cand), "带 .. 的路径必须判成越界");
         assert!(within(root, &root.join("README.md")), "仓库内的不存在的文件仍算在界内");

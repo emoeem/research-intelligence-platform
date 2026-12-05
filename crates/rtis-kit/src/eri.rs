@@ -57,7 +57,7 @@ pub const CJK_BRIDGE: &[(&str, &[&str])] = &[
     ("隧道", &["tunnel"]),
 ];
 
-/// 平台根目录（`~/code/pensting/research-platform`）。
+/// 平台根目录（`~/code/pensting/rip-core`（2026-12-05 仓库更名，旧名 research-platform 已废弃））。
 pub fn rt_platform() -> PathBuf {
     if let Ok(v) = std::env::var("RT_PLATFORM") {
         if !v.trim().is_empty() {
@@ -65,7 +65,7 @@ pub fn rt_platform() -> PathBuf {
         }
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    Path::new(&home).join("code/pensting/research-platform")
+    Path::new(&home).join("code/pensting/rip-core")
 }
 
 /// 平台库默认路径（M8 切换后为生产库 `migrations/platform.db`）。

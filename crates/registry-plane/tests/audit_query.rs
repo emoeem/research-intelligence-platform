@@ -20,7 +20,7 @@ fn repo_root() -> PathBuf {
 fn prod_db() -> Option<PathBuf> {
     let candidates = [
         repo_root().join("migrations/platform.db"),
-        PathBuf::from("/media/emo/code/pensting/research-platform/migrations/platform.db"),
+        PathBuf::from("/media/emo/code/pensting/rip-core/migrations/platform.db"),
     ];
     candidates.into_iter().find(|p| p.exists())
 }

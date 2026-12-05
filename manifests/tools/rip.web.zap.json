@@ -8,7 +8,7 @@
  "description": "OWASP ZAP 2.17 baseline 被动扫描（宿主原生，-cmd -quickurl -quickout），JSON 报告落 out/zap.json",
  "runtime": {
   "type": "native_rust",
-  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/zap-baseline.sh",
+  "binary": "/media/emo/code/pensting/rip-core/tools/host-wrappers/zap-baseline.sh",
   "binary_sha256": "cef6302c443f06f1523e23bf185dc66af71883180c0e8418067d325d91fc14fd",
   "binary_target_sha256": "14cbae7c389e1b9fdbfe43dab82163f44e486a391792f1fc74e77e7092f38999",
   "argv_template": [

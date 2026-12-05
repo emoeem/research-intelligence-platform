@@ -8,7 +8,7 @@
  "description": "dirsearch 0.5 目录扫描（宿主 shim 恢复标准 PATH）",
  "runtime": {
   "type": "native_rust",
-  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/dirsearch.sh",
+  "binary": "/media/emo/code/pensting/rip-core/tools/host-wrappers/dirsearch.sh",
   "binary_sha256": "29181dc917d3091c736ee1888b4e1c87eab98281560a909a530a64bacf7366bb",
   "argv_template": [
    "-u",

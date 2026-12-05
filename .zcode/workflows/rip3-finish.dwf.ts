@@ -1,7 +1,7 @@
 /* zcode-workflow
 name: rip3-finish
 description: "RIP3 收官：Phase 3 知识治理 → Phase 4 混合检索 → Phase 5 工作流与安全研究 → Phase 6 报告智能 → Phase 7 知识回流 → Phase 8 规模测试 → §17/D8 收官自查，逐阶段实施（批次自动入库 commit+push+CI 硬门槛）+ 编排面确定性门禁复测 + 受阻处置站。接手入口 docs/HANDOVER-RIP3-CONTINUATION.md 队列。"
-whenToUse: "RIP3 Phase 2 已收口后驱动剩余全部阶段的自动化收官；仓库根 /media/emo/code/pensting/research-platform。"
+whenToUse: "RIP3 Phase 2 已收口后驱动剩余全部阶段的自动化收官；仓库根 /media/emo/code/pensting/rip-core。"
 scope: project
 */
 
@@ -59,7 +59,7 @@ interface PhaseCard {
   note: string;
 }
 
-const REPO = "/media/emo/code/pensting/research-platform";
+const REPO = "/media/emo/code/pensting/rip-core";
 
 /** 仓库根确定性命令面（bash -lc 定位仓库根；argv 携带运行时值）。 */
 function repo(cmd: string, timeoutMs?: number) {

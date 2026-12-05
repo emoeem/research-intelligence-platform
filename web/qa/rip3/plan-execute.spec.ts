@@ -32,7 +32,7 @@ http:
           - "rip-p6-impossible-token-7c2e"
 `;
 
-const repoRoot = process.env.RIP_TEST_REPO_ROOT || "/media/emo/code/pensting/research-platform";
+const repoRoot = process.env.RIP_TEST_REPO_ROOT || "/media/emo/code/pensting/rip-core";
 const planDb = process.env.RIP_TEST_PLAN_DB || "";
 const verifyBin = `${repoRoot}/target/debug/rp-verify`;
 

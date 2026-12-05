@@ -286,8 +286,10 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
             "2b6ec293c971e340977af61a569b619b0898a745044d87b4b7b9ddf288aa7949",
         ),
         (
+            // 2026-12-05 重钉：仓库更名 research-platform → rip-core，eri.rs 的
+            // rt_platform() 兜底路径随之改；仅路径字符串变更，无语义改动。
             "crates/rtis-kit/src/eri.rs",
-            "73d16cb7e93dfbe07d2049c1786ae16c86cb4ba56d017d443e8609c186128ed8",
+            "6bb2a32e063aefe7d6afb9d901ecc9865f17b096bd0cac11480ff41e5a8e0a40",
         ),
         (
             "integrations/rtis/rtis_mcp.mjs",

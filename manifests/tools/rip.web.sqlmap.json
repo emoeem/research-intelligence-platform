@@ -8,7 +8,7 @@
  "description": "sqlmap 1.10 SQL 注入检测（batch 模式，结果落 out/）",
  "runtime": {
   "type": "native_rust",
-  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/sqlmap.sh",
+  "binary": "/media/emo/code/pensting/rip-core/tools/host-wrappers/sqlmap.sh",
   "binary_sha256": "2800609d6a83eaff2038f8562d4425c1c42716026739ab8e686043a09ef4b205",
   "argv_template": [
    "-u",
