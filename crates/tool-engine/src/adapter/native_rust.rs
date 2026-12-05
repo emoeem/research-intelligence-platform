@@ -1210,6 +1210,11 @@ impl NativeRustAdapter {
         }
         cmd.env("TMPDIR", ws.tmp_dir.display().to_string());
         cmd.env("LANG", "C.UTF-8");
+        // HOME 钉到任务工作区根：nuclei/subfinder/httpx 等工具会在 $HOME 下建
+        // 配置与模板状态目录，env_clear 后无 HOME 会退化到 `/`（不可写即 FTL）。
+        // 钉在 ws.root 既保证可写，也避免污染真实用户 HOME（manifest
+        // runtime.env 可显式覆盖，HOME 不在 RESERVED_ENV_KEYS 内）。
+        cmd.env("HOME", ws.root.display().to_string());
         for (k, v) in manifest_env {
             cmd.env(k, v);
         }

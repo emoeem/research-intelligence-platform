@@ -32,6 +32,7 @@ pub struct SubmitRequest {
     /// 预算覆盖（字段级缺省取 Manifest resources）。
     pub budget: Budget,
     /// 授权引用（T2 必填）。
+    /// 调用方自签的批次/工单号（纯透传留痕，无任何派发前置校验）。
     pub authorization_ref: Option<String>,
     /// Artifact 引用（artifact_id + mount_as）。
     pub input_refs: Vec<(String, String)>,
@@ -66,8 +67,6 @@ pub enum Rejection {
     InvalidRunId(String),
     /// 预算超 Manifest 上限（VALIDATION）。
     BudgetExceeds(String),
-    /// T2 缺授权引用（POLICY_DENIED）。
-    MissingAuthorization(String),
     /// input 不合 input_schema（VALIDATION）。
     InputSchemaViolation(String),
     /// 基础设施面失败（注册表/存储不可用等系统错误，INFRA）。
@@ -78,7 +77,6 @@ impl Rejection {
     /// 对应 §5.3 错误类别。
     pub fn category(&self) -> &'static str {
         match self {
-            Rejection::MissingAuthorization(_) => "POLICY_DENIED",
             Rejection::Infra(_) => "INFRA",
             _ => "VALIDATION",
         }
@@ -94,9 +92,6 @@ impl Rejection {
             }
             Rejection::InvalidRunId(r) => format!("invalid run id: {r}"),
             Rejection::BudgetExceeds(r) => format!("budget exceeds manifest cap: {r}"),
-            Rejection::MissingAuthorization(t) => {
-                format!("permission_level=T2 requires authorization_ref (D-TC-05): {t}")
-            }
             Rejection::InputSchemaViolation(r) => format!("input fails input_schema: {r}"),
             Rejection::Infra(r) => {
                 format!("infrastructure failure (storage/registry unavailable): {r}")
@@ -107,7 +102,6 @@ impl Rejection {
     /// Worker Protocol 风格错误码（提交期平台侧码）。
     pub fn code(&self) -> Value {
         match self {
-            Rejection::MissingAuthorization(_) => json!("POLICY_DENIED"),
             Rejection::Infra(_) => json!(-32603),
             _ => json!(-32602),
         }

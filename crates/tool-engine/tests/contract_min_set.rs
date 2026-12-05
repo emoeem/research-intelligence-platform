@@ -580,20 +580,14 @@ fn d_tc05_rejected_submissions_produce_no_run_row() {
     registry.register(&t2).unwrap();
     let mut req = request_8_3("rn-rej-6");
     req["tool_id"] = json!("rip.t.t2");
-    assert!(matches!(
-        engine.submit(&req),
-        Err(EngineError::Rejected(
-            tool_engine::request::Rejection::MissingAuthorization(_)
-        ))
-    ));
-    // 带授权引用即可受理
+    // 授权门禁已移除：T2 无 authorization_ref 也受理（字段纯留痕）。
+    assert!(engine.submit(&req).is_ok());
     let mut req_ok = req.clone();
     req_ok["run_id"] = json!("rn-acc-t2");
     req_ok["authorization_ref"] = json!("authz-2026-001");
     assert!(engine.submit(&req_ok).is_ok());
 
-    // 全程仅两行：T2 受理 1 行 + rn-acc-t2 之外全部拒绝
-    assert_eq!(run_count(&engine), 1, "被拒绝的提交不得产生 run 行");
+    assert_eq!(run_count(&engine), 2, "两次 T2 提交各产生一行 run");
 }
 
 // ---------------------------------------------------------------------------

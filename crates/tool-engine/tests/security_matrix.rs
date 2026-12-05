@@ -161,33 +161,16 @@ fn registration_rejects_permission_level_outside_t0t1t2() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t2_without_authorization_ref_rejected_policy_denied_with_no_row() {
+fn t2_without_authorization_ref_is_accepted() {
+    // 授权门禁已按工具定位移除：T2 不再要求 authorization_ref，
+    // 该字段退化为可选留痕（批次/工单号）。T2 仍受 Schema 与资源预算约束。
     let m = manifest_with("rip.matrix.t2", "T2", base_secrets());
-    let (engine, pool) = engine_with(&m);
-    let run_id = "rn-p104-t2-deny";
-    let err = engine
+    let (engine, _pool) = engine_with(&m);
+    let run_id = "rn-p104-t2-allow";
+    let submitted = engine
         .submit(&request("rip.matrix.t2", run_id, None))
-        .unwrap_err();
-    match &err {
-        EngineError::Rejected(rejection) => {
-            assert_eq!(
-                rejection.code(),
-                json!("POLICY_DENIED"),
-                "T2 without authorization_ref is POLICY_DENIED (D-TC-05)"
-            );
-            assert!(
-                rejection.reason().contains("authorization_ref"),
-                "reason must name the missing authorization_ref: {}",
-                rejection.reason()
-            );
-        }
-        other => panic!("expected Rejected, got {other:?}"),
-    }
-    assert_eq!(
-        run_row_count(&pool, run_id),
-        0,
-        "rejected submission must leave zero tool_run rows (§3.2 第 1 行)"
-    );
+        .expect("T2 without authorization_ref must be accepted");
+    assert_eq!(submitted.run_id, run_id);
 }
 
 #[test]

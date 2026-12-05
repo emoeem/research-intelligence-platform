@@ -111,8 +111,8 @@ fn acceptance_no_stuffing_full_surface_and_rtis_scale() {
         }
     }
     assert_eq!(
-        registered, 41,
-        "登记面口径（T01..T10 的 14 + Phase 3 两包 6 + SK-3 四工具 4 + RIP3 P5-5 rip.security.nuclei + WSW-7 rip.security.zap + DI-1 文档四工具 4 + DI-2 三通道五工具 5 + AI unified search T37 + P4 四工具：rip.knowledge.stix.decode / stix.interop / rip.security.semgrep.python / rip.security.trivy.config）"
+        registered, 51,
+        "登记面口径（历史 41 项：T01..T10 的 14 + Phase 3 两包 6 + SK-3 四工具 4 + RIP3 P5-5 rip.security.nuclei + WSW-7 rip.security.zap + DI-1 文档四工具 4 + DI-2 三通道五工具 5 + AI unified search T37 + P4 四工具；本批次移除 5 个授权台账工具 rip.evidence.rtk.*（本项目定位为工具，不带交战授权门禁），新增 15 个宿主原生安全工具（含 rip.web.zap） rip.net.* / rip.web.* / rip.recon.* / rip.crack.*）"
     );
     pool.with_conn(|c| c.execute("UPDATE tool SET lifecycle = 'ENABLED'", []))
         .unwrap();

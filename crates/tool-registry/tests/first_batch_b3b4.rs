@@ -1,12 +1,14 @@
 //! P1-7c 验收（ROADMAP §2.3 P1-7c 判据原句，TOOL-CONTRACT §10.2 B3/B4 行）：
 //! B3：T01 worker runtime 以 Registry 元数据条目登记可见（不暴露为可调用
 //! 工具：登记后置 lifecycle=DISABLED，001 词表内的不可运行态）；
-//! B4：T08 rtk 五子命令 Manifest 逐一过 P1-4 校验九条并登记。
-//! 前置：rtk pytest 套件已在项目内临时 venv 补跑通过（V-2 关闭，
-//! 27 passed，见各 Manifest provenance.tested 的标记断言）。
+//! B4：**已撤回**。原本测「T08 rtk 五子命令 Manifest 逐一过 P1-4 校验九条
+//! 并登记」。产品决策已整体下线 5 个 `rip.evidence.rtk.*` 授权台账工具
+//! （本项目定位为工具，不带交战授权门禁），manifest 文件与内核分支均已删除，
+//! 被验实体不复存在，故该用例同步删除，不做「改个数字继续绿」的处理。
+//! 取代它的验收面见 `crates/tool-registry/src/` 的九项校验单测与
+//! `manifests/tools/` 下 15 个宿主原生安全工具的 `rp-tool register` 实跑。
 //! toolkit 本体零修改：外仓 git status 对受保护源文件必须零输出。
-//! 开发库副本：migrations/dev-b34-b3.db 与 dev-b34-b4.db（*.db 已 gitignore，
-//! 每次重建；两测试并行各用独立副本，互不冲突）。
+//! 开发库副本：migrations/dev-b34-b3.db（*.db 已 gitignore，每次重建）。
 
 use database::{migrate, DbPath, Pool, PoolConfig};
 use serde_json::Value;
@@ -91,55 +93,6 @@ fn b3_t01_metadata_entry_visible_but_not_dispatchable() {
     // 元数据可见：DISABLED 后仍在 discover 面。
     let found = reg.discover().unwrap();
     assert!(found.iter().any(|t| t.tool_id == "rip.ops.worker-runtime"));
-}
-
-#[test]
-fn b4_five_rtk_manifests_pass_nine_checks_and_register() {
-    let reg = fresh_registry("dev-b34-b4.db");
-    let five = [
-        ("rip.evidence.rtk.auth", "T0"),
-        ("rip.evidence.rtk.ledger", "T1"),
-        ("rip.evidence.rtk.lint", "T0"),
-        ("rip.evidence.rtk.mcp", "T2"),
-        ("rip.evidence.rtk.scaffold", "T1"),
-    ];
-    for (id, permission) in five {
-        let manifest = load_manifest(id);
-        // V-2 关闭标记：每个 Manifest 的 tested 必须携带 pytest 实跑结论。
-        let tested = manifest["provenance"]["tested"].as_str().unwrap();
-        assert!(
-            tested.contains("27 passed") && tested.contains("V-2"),
-            "{id} provenance.tested must record the V-2 closure run: {tested}"
-        );
-        assert_eq!(
-            manifest["permission_level"].as_str().unwrap(),
-            permission,
-            "{id} permission level"
-        );
-        reg.register(&manifest)
-            .unwrap_or_else(|e| panic!("register {id} (nine checks): {e}"));
-    }
-
-    // 本副本恰 B4 五件（T01 在 b3 副本，见 b3 测试）。
-    let found = reg.discover().unwrap();
-    assert_eq!(found.len(), 5, "B4 = 5 entries, got {found:?}");
-    assert!(!found.iter().any(|t| t.tool_id == "rip.ops.worker-runtime"));
-    for (id, _) in five {
-        let d = reg.query(id).unwrap();
-        assert_eq!(d.current_version.as_deref(), Some("0.1.0"), "{id}");
-        assert!(
-            !d.versions[0]
-                .provenance_json
-                .as_deref()
-                .unwrap_or_default()
-                .is_empty(),
-            "{id} provenance_json must be non-empty"
-        );
-        // Schema 获取面（P1-4 接口对 B4 工具同样可用）。
-        let (inp, outp) = reg.schemas(id, None).unwrap();
-        assert_eq!(inp, load_manifest(id)["input_schema"], "{id}");
-        assert_eq!(outp, load_manifest(id)["output_schema"], "{id}");
-    }
 }
 
 /// toolkit 本体零修改：外仓 git status 对受保护源（src/、pyproject.toml、

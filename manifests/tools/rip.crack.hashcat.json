@@ -1,0 +1,122 @@
+{
+ "schema_version": "1",
+ "id": "rip.crack.hashcat",
+ "name": "hashcat Offline Cracker (host)",
+ "version": "1.0.4",
+ "kind": "tool",
+ "family": "network",
+ "description": "hashcat 8.1 离线哈希破解（potfile 与结果落 out/）",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/hashcat",
+  "binary_sha256": "9b47b62d072e921f5cbde95ffd89c50f63a560eb7ccf20a69ce581383d4783eb",
+  "argv_template": [
+   "-m",
+   "{{hash_mode}}",
+   "{{hash_file}}",
+   "{{wordlist}}",
+   "--potfile-path",
+   "{{out_dir}}/hashcat.pot",
+   "-o",
+   "{{out_dir}}/cracked.txt",
+   "--force"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "hash_mode",
+   "hash_file",
+   "wordlist"
+  ],
+  "properties": {
+   "hash_mode": {
+    "type": "string",
+    "description": "hashcat -m 模式号，如 0=MD5 1000=NTLM 22000=WPA"
+   },
+   "hash_file": {
+    "type": "string"
+   },
+   "wordlist": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "hash_mode": "0",
+    "hash_file": "/tmp/h.txt",
+    "wordlist": "/usr/share/wordlists/dirb/common.txt"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/hashcat",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

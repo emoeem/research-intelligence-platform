@@ -126,7 +126,7 @@ pub fn capability_description(tool: &str) -> &'static str {
     match tool {
         "rip.list_tools" => "工具目录分页（注册面摘要，total/limit/items/nextCursor）",
         "rip.get_tool_schema" => "按需取工具入参 / 出参 Schema（注册面与能力面同一入口）",
-        "rip.run_tool" => "执行工具（经 tool-engine 派发；T2 须带 authorization_ref）",
+        "rip.run_tool" => "执行工具（经 tool-engine 派发，直接调宿主二进制或容器通道）",
         "rip.search_knowledge" => "知识检索（BM25/向量/混合检索，workspace 固定 default）",
         "rip.get_run_status" => "查询 tool_run 终态与 Artifact / Evidence 引用",
         "rip.cancel_run" => "协作式取消（RUNNING / WAITING_FOR_RUNNER 期受理）",
@@ -181,7 +181,7 @@ pub fn capability_input_schema(tool: &str) -> Value {
                 "tool_id": { "type": "string", "description": "tool 表 tool_id（须已在运行库经 rp-tool register 登记）" },
                 "input": { "type": "object", "description": "工具入参（按 Manifest input_schema 校验，D-TC-05）" },
                 "task_id": { "type": "string", "description": "关联 research_task（可选）" },
-                "authorization_ref": { "type": "string", "description": "T2 工具必填的授权引用（缺省按 POLICY_DENIED 拒绝，D-TC-05）" },
+                "authorization_ref": { "type": "string", "description": "可选：调用方自签的批次/工单号，仅留痕透传，不构成派发前置条件" },
                 "tool_version": { "type": "string", "description": "版本钉定（可选，缺省 Registry current）" },
                 "workspace_id": { "type": "string", "description": "工作区隔离边界（可选，缺省 ws-mcp）" },
                 "budget": { "type": "object", "description": "预算覆盖（可选：timeout_seconds / max_output_bytes，超过 Manifest 上限按 VALIDATION 拒绝）" }

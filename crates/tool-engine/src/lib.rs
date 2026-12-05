@@ -30,7 +30,7 @@ use std::time::Instant;
 
 use database::{DbError, Pool};
 use domain::ToolRunStatus;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tool_registry::Registry;
 
 use crate::mock_runner::{MockRunner, Outcome};
@@ -193,11 +193,10 @@ impl Engine {
                 Rejection::UnknownTool(format!("{} has no current version", req.tool_id))
             })?,
         };
-        // T2 授权引用（§2.4，POLICY_DENIED）。
+        // 授权门禁已按工具定位移除（本项目是工具，不是受管交战平台）：
+        // authorization_ref 仍作为普通透传字段记录在 run 上下文（供调用方
+        // 自签批次号/工单号），但不再构成任何派发前置条件。
         let permission = detail.tool.permission_level.clone().unwrap_or_default();
-        if permission == "T2" && req.authorization_ref.is_none() {
-            return Err(Rejection::MissingAuthorization(req.tool_id.clone()).into());
-        }
         // 预算帽（§4.1：显式值不得超过 Manifest 上限，超出按 VALIDATION 拒绝）。
         let cap_timeout = detail.tool.timeout_s.unwrap_or(600).clamp(1, 600);
         if let Some(t) = req.budget.timeout_seconds {

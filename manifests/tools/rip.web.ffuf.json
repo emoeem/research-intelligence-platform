@@ -1,0 +1,121 @@
+{
+ "schema_version": "1",
+ "id": "rip.web.ffuf",
+ "name": "ffuf Web Fuzzer (host)",
+ "version": "1.0.4",
+ "kind": "tool",
+ "family": "network",
+ "description": "ffuf 目录/参数模糊测试，JSON 结果落 out/ffuf.json",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/ffuf",
+  "binary_sha256": "2a74dc92e1d159083eaabff49bfea35f74b0c4f2c60973fc6402a4ac4952a2b4",
+  "argv_template": [
+   "-u",
+   "{{url}}",
+   "-w",
+   "{{wordlist}}",
+   "-mc",
+   "all",
+   "-of",
+   "json",
+   "-o",
+   "{{out_dir}}/ffuf.json",
+   "-t",
+   "40"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "url",
+   "wordlist"
+  ],
+  "properties": {
+   "url": {
+    "type": "string",
+    "description": "含 FUZZ 的 URL"
+   },
+   "wordlist": {
+    "type": "string",
+    "description": "字典绝对路径"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "url": "https://example.com/FUZZ",
+    "wordlist": "/usr/share/wordlists/dirb/common.txt"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/ffuf",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

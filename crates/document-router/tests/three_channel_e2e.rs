@@ -898,14 +898,14 @@ fn native_subprocess_env_is_exact_whitelist_file_mode() {
     let keys: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
     for &key in &keys {
         assert!(
-            matches!(key, "PATH" | "TMPDIR" | "LANG" | "PWD" | "SHLVL" | "_"),
-            "环境键 {key:?} 超出白名单基集（Manifest env 零追加 + bash 自设键）"
+            matches!(key, "PATH" | "TMPDIR" | "LANG" | "HOME" | "PWD" | "SHLVL" | "_"),
+            "环境键 {key:?} 超出白名单基集（PATH/TMPDIR/LANG/HOME 钉值 + Manifest env 零追加 + bash 自设键）"
         );
     }
     for (key, _) in std::env::vars() {
         if matches!(
             key.as_str(),
-            "PATH" | "TMPDIR" | "LANG" | "SHLVL" | "PWD" | "_"
+            "PATH" | "TMPDIR" | "LANG" | "HOME" | "SHLVL" | "PWD" | "_"
         ) {
             continue;
         }

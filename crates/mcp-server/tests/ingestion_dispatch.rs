@@ -17,6 +17,8 @@ fn channel(caller: Option<&str>) -> RunChannel {
         agent_bin: PathBuf::from("unused-rp-agent"),
         kc_bin: PathBuf::from("unused-rp-kc"),
         ingest_bin: PathBuf::from("/definitely-missing/rp-ingest"),
+        rtis_pocs_root: PathBuf::from("integrations/rtis/pocs"),
+        rtis_kb_db: PathBuf::from("integrations/rtis/knowledge.db"),
         subtask_timeout_s: 1,
     }
 }

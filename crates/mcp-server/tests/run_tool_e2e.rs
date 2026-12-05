@@ -315,16 +315,16 @@ fn run_tool_without_token_fails_closed_before_serving() {
 }
 
 // ---------------------------------------------------------------------------
-// 判据二：T2 authorization_ref 校验保留（D-TC-05 POLICY_DENIED，拒绝不落行）
+// 判据二：T2 不再要求 authorization_ref（授权门禁已按工具定位移除）
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t2_without_authorization_ref_is_policy_denied_and_lands_no_run_row() {
+fn t2_without_authorization_ref_runs_normally() {
     if !python3_available() {
         eprintln!("SKIP: python3 unavailable（V-9）");
         return;
     }
-    let fix = fixture("t2-denied");
+    let fix = fixture("t2-noauth");
     let manifest = write_t2_demo_manifest(&fix);
     register_manifest(&fix, &manifest);
     let mut proc = fix.server("tok");
@@ -333,24 +333,10 @@ fn t2_without_authorization_ref_is_policy_denied_and_lands_no_run_row() {
         "rip.run_tool",
         json!({"tool_id": T2_DEMO_MANIFEST_ID, "input": {"text": "# 标题\n\n正文。"}}),
     );
-    assert_eq!(
+    assert_ne!(
         reply["result"]["isError"], true,
-        "T2 缺授权引用必须 isError=true: {reply}"
+        "T2 缺 authorization_ref 应正常受理，不得拒绝: {reply}"
     );
-    let payload = payload_of(&reply);
-    assert_eq!(
-        payload["error"]["category"], "POLICY_DENIED",
-        "D-TC-05 类别: {payload}"
-    );
-    assert!(
-        payload["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("authorization_ref"),
-        "拒绝原因点名授权引用: {payload}"
-    );
-    // D-TC-05：拒绝不落行（tool_run 零行，运行库已建但无 run）。
-    assert_eq!(count(&fix, "tool_run", "1=1"), 0, "拒绝不得产生 run 行");
     proc.wait_exit();
 }
 

@@ -20,6 +20,16 @@ export RP_ARTIFACTS_DIR="${REPO}/rip-data/artifacts"
 # 输入暂存根（native_rust document dispatch；Router 预写区，禁宿主绝对路径）。
 export RP_DOC_INPUT_ROOT="${REPO}/rip-data/documents"
 
+# 容器执行工作区根（PB-014 a 面：相对路径进 podman -v 会被当命名卷，
+# "names must match [a-zA-Z0-9]..." 必炸；绝对化由调用面负责）。
+export RP_WORKSPACES_ROOT="${REPO}/rip-data/workspaces"
+mkdir -p "${RP_WORKSPACES_ROOT}"
+
+# P5-9d：容器工具模板面（template_ref = rtis-poc:<id> → RTIS POC 落盘）。
+# 缺这两项时 rip.security.nuclei 恒 FTL "no templates provided for scan"。
+export RP_RTIS_POCS_ROOT="${REPO}/integrations/rtis/pocs"
+export RP_RTIS_KB_DB="${REPO}/integrations/rtis/knowledge.db"
+
 # 知识面（rp-kc donor-submit 经此 DSN；refinery V0001-V0010 自动入链）。
 export RP_PG_DSN="postgres://postgres:pgselftest@127.0.0.1:5432/postgres"
 

@@ -156,13 +156,10 @@
       },
       {
         "id": "evidence_record",
-        "type": "tool",
+        "type": "human",
         "params": {
-          "tool_id": "rip.evidence.rtk.ledger",
-          "input": {
-            "check_mode": true,
-            "root": "$/engagement_root"
-          }
+          "prompt": "步骤 10 记录证据人工确认：把复现请求/响应、时间戳、账号与影响面归档到 engagement 证据目录，逐条核对与结论的对应关系后放行（批准参数 = {\"evidence_recorded\": {\"archived\": true, \"count\": N}}）。原自动化台账工具 rip.evidence.rtk.ledger 已随授权台账整体下线，此步改为人工停等。",
+          "key": "evidence_recorded"
         }
       },
       {
@@ -212,15 +209,10 @@
       },
       {
         "id": "src_report_lint",
-        "type": "tool",
+        "type": "human",
         "params": {
-          "tool_id": "rip.evidence.rtk.lint",
-          "input": {
-            "paths": [
-              "$/report_path"
-            ],
-            "require": "复现步骤"
-          }
+          "prompt": "步骤 13 SRC 报告自检放行：报告落盘后人工核对含复现步骤、影响面、修复建议三要素，无域名/IP/凭据/个人信息残留，确认后放行（批准参数 = {\"src_report_ready\": {\"path\": \"…\", \"linted\": true}}）。原自动 lint 工具 rip.evidence.rtk.lint 已随授权台账整体下线，此步改为人工停审。",
+          "key": "src_report_ready"
         }
       },
       {

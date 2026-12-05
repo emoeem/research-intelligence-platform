@@ -227,7 +227,7 @@ fn native_rust_allowlist_positive_run_succeeds_and_env_is_whitelist_exact() {
         assert!(
             matches!(
                 key,
-                "LANG" | "PATH" | "TMPDIR" | "RIP_RT1_CUSTOM" | "PWD" | "SHLVL" | "_"
+                "LANG" | "PATH" | "TMPDIR" | "HOME" | "RIP_RT1_CUSTOM" | "PWD" | "SHLVL" | "_"
             ),
             "环境键 {key:?} 不在白名单集合内（继承泄漏）"
         );
@@ -239,9 +239,9 @@ fn native_rust_allowlist_positive_run_succeeds_and_env_is_whitelist_exact() {
     for (key, _) in std::env::vars() {
         if matches!(
             key.as_str(),
-            "PATH" | "TMPDIR" | "LANG" | "SHLVL" | "PWD" | "_"
+            "PATH" | "TMPDIR" | "LANG" | "HOME" | "SHLVL" | "PWD" | "_"
         ) {
-            continue; // 白名单键或 bash 重算键（bash 自设非继承），另行精确断言
+            continue; // 白名单钉值键（PATH/TMPDIR/LANG/HOME）或 bash 重算键，另行精确断言
         }
         assert!(
             !child_keys.contains(&key.as_str()),
@@ -270,7 +270,6 @@ fn native_rust_allowlist_positive_run_succeeds_and_env_is_whitelist_exact() {
         "SSH_AUTH_SOCK",
         "HTTP_PROXY",
         "HTTPS_PROXY",
-        "HOME",
         "DBUS_SESSION_BUS_ADDRESS",
         "CARGO_HOME",
     ] {

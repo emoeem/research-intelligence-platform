@@ -1,0 +1,109 @@
+{
+ "schema_version": "1",
+ "id": "rip.net.naabu",
+ "name": "naabu Port Scanner (host)",
+ "version": "1.0.4",
+ "kind": "tool",
+ "family": "network",
+ "description": "naabu 2.8 端口扫描（宿主原生二进制），JSONL 结果落 out/naabu.jsonl",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/naabu",
+  "binary_sha256": "75d05438add612a7d942369f96d692ca803dddaf5c2255d36f0297b5d4c0c6a1",
+  "argv_template": [
+   "-host",
+   "{{target}}",
+   "-top-ports",
+   "1000",
+   "-json",
+   "-o",
+   "{{out_dir}}/naabu.jsonl",
+   "-silent",
+   "-rate",
+   "1000"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "target"
+  ],
+  "properties": {
+   "target": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    80,
+    443
+   ],
+   "note": "端口面由 input.top_ports 决定"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "target": "example.com"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/naabu",
+  "license": "AGPL-3.0",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 native 派发实测",
+  "known_limits": [
+   "宿主二进制升级后 binary_sha256 失配会拒绝派发"
+  ]
+ }
+}

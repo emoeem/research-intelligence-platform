@@ -260,7 +260,11 @@ fn manifests_expectation_table_30() {
     let face = load_dispatch_face();
     // P4 新增四份（rip.knowledge.stix.decode / stix.interop /
     // rip.security.semgrep.python / rip.security.trivy.config）随更基线。
-    assert_eq!(face.len(), 36, "35 JSON + 1 YAML-only = 36 份派发面");
+    assert_eq!(
+        face.len(),
+        46,
+        "45 JSON + 1 YAML-only = 46 份派发面（宿主原生工具 15 份接入后基线）"
+    );
     let mut assign_runtimes: Vec<String> = Vec::new();
     let mut counts = [0usize; 4]; // assign/inconsistent/reject/not_applicable
     for (path, manifest) in &face {
@@ -310,8 +314,8 @@ fn manifests_expectation_table_30() {
     }
     assert_eq!(
         counts,
-        [35, 0, 0, 1],
-        "DI-3/RT-4 判据 1 分布：35 assign + 1 not_applicable（inconsistent 快照零成员；WSW-7 zap / WSW-8 browser 随更；P4 STIX 与 semgrep/trivy 四份随更）"
+        [45, 0, 0, 1],
+        "DI-3/RT-4 判据 1 分布：45 assign + 1 not_applicable（inconsistent 快照零成员；WSW-7 zap / WSW-8 browser 随更；P4 STIX 与 semgrep/trivy 四份随更；宿主原生工具 15 份接入）"
     );
     // 判据 2：native_rust/python_worker/podman_host 三行在期望表内有 assign 成员。
     for word in ["native_rust", "python_worker", "podman_host"] {
@@ -455,8 +459,8 @@ fn assign_constraints_vocabulary() {
         }
     }
     assert_eq!(
-        checked, 35,
-        "35 份 assign 全部过 constraints 断言（含 T37 unified search；DI-3/RT-4 与 WSW 更新基线；P4 STIX 与 semgrep/trivy 四份随更）"
+        checked, 45,
+        "45 份 assign 全部过 constraints 断言（含 T37 unified search；DI-3/RT-4 与 WSW 更新基线；P4 STIX 与 semgrep/trivy 四份随更；宿主原生工具 15 份接入）"
     );
 }
 

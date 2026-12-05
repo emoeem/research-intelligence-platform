@@ -1,0 +1,110 @@
+{
+ "schema_version": "1",
+ "id": "rip.web.nikto",
+ "name": "Nikto Web Scanner (host)",
+ "version": "1.0.8",
+ "kind": "tool",
+ "family": "network",
+ "description": "nikto Web 服务器配置缺陷扫描（宿主 shim 恢复标准 PATH）",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/nikto.sh",
+  "binary_sha256": "42570b43c257c1f9526ecd89494ba2df04b888f347bd90a8197ea1c5bb443629",
+  "argv_template": [
+   "-h",
+   "{{target}}",
+   "-o",
+   "{{out_dir}}/nikto.json",
+   "-Format",
+   "json",
+   "-nointeractive"
+  ],
+  "result_mode": "file",
+  "binary_target_sha256": "50d0f563d0daaf9c90c71576e1a7c8948c68905a67ba2a03815f016bc51accad"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "target"
+  ],
+  "properties": {
+   "target": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "target": "https://example.com"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/nikto",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

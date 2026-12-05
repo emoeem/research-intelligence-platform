@@ -112,6 +112,69 @@ fn assert_tool_face(doc: &DefinitionV1, expected_tool_ids: &[&str]) {
     }
 }
 
+/// tool_id 存在性门（防复发）：模板里每个 tool 节点的 tool_id 必须在
+/// `manifests/tools/*.json|*.yaml` 中真有一份 Manifest。
+///
+/// 为什么必须有这条：`assert_tool_face` 只比对「模板里写了哪些 id」，
+/// 不比对「这些 id 在仓里存不存在」。rtk 五工具下线时，模板仍指向已删
+/// 的 `rip.evidence.rtk.ledger/lint`，而装载门只校验 schema、不校验
+/// tool_id 存在性 —— 测试全绿，运行时 dispatch 才炸（见 handover §4.1）。
+/// 这条门把该缺口在 CI 阶段就变成红。
+#[test]
+fn every_tool_node_references_an_existing_manifest() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../manifests/tools");
+    let mut known: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("manifests/tools 可读") {
+        let path = entry.expect("dir entry").path();
+        let is_json = path.extension().is_some_and(|e| e == "json");
+        let is_yaml = path.extension().is_some_and(|e| e == "yaml");
+        if !(is_json || is_yaml) {
+            continue;
+        }
+        let raw = std::fs::read_to_string(&path).expect("manifest readable");
+        let value: serde_json::Value = if is_json {
+            serde_json::from_str(&raw).expect("manifest is valid json")
+        } else {
+            let yaml: serde_yaml_ng::Value =
+                serde_yaml_ng::from_str(&raw).expect("manifest is valid yaml");
+            serde_json::to_value(yaml).expect("yaml -> json")
+        };
+        if let Some(id) = value.get("id").and_then(|v| v.as_str()) {
+            known.push(id.to_string());
+        }
+    }
+    assert!(!known.is_empty(), "manifests/tools 不得为空");
+
+    let mut missing: Vec<(String, String)> = Vec::new();
+    for (path, doc) in [
+        (PENTEST_PATH, load(PENTEST_PATH)),
+        (SRC_PATH, load(SRC_PATH)),
+    ] {
+        for node in &doc.graph.nodes {
+            if node.node_type != workflow_engine::dsl::NodeTypeV1::Tool {
+                continue;
+            }
+            let Some(params) = &node.params else { continue };
+            let Some(tool_id) = params.get("tool_id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !known.iter().any(|k| k == tool_id) {
+                missing.push((
+                    Path::new(path)
+                        .file_name()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.to_string()),
+                    format!("{} -> {tool_id}", node.id),
+                ));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "模板引用了不存在的 Manifest（装载门不查 tool_id 存在性，运行时才会炸）：{missing:?}"
+    );
+}
+
 #[test]
 fn pentest_template_thirteen_steps_valid() {
     let doc = load(PENTEST_PATH);
@@ -163,11 +226,12 @@ fn pentest_template_thirteen_steps_valid() {
             "rip.http.tls_inspect",
             "rip.security.nuclei",
             "rip.security.nuclei",
-            "rip.evidence.rtk.ledger",
-            "rip.evidence.rtk.lint",
         ],
     );
-    // Finding 与报告事实面仅 human 停等节点（finding_link），无 rtis 直写节点
+    // Finding / 报告事实面、以及原 rtk 台账与报告 lint 两步，均为 human 停等节点。
+    // （用户决策：5 个 `rip.evidence.rtk.*` 授权台账工具整体下线，本项目定位为工具，
+    //   不带交战授权门禁。原 tool 节点无处可派，改为人工停等，语义不降级：
+    //   evidence_collect 仍要求归档并核对，report_generate 仍要求结构完整 + 残留自检。）
     let mut human_ids: Vec<&str> = doc
         .graph
         .nodes
@@ -178,7 +242,13 @@ fn pentest_template_thirteen_steps_valid() {
     human_ids.sort_unstable();
     assert_eq!(
         human_ids,
-        vec!["analyst_review", "finding_link", "scope_confirm"]
+        vec![
+            "analyst_review",
+            "evidence_collect",
+            "finding_link",
+            "report_generate",
+            "scope_confirm"
+        ]
     );
 }
 
@@ -235,10 +305,22 @@ fn src_template_thirteen_steps_valid() {
             "rip.kb.rtis",
             "rip.security.nuclei",
             "rip.security.nuclei",
-            "rip.evidence.rtk.ledger",
             "rip.kb.rtis",
-            "rip.evidence.rtk.lint",
         ],
+    );
+    // 原 evidence_record / src_report_lint 两个 rtk 工具节点改为 human 停等
+    // （5 个 `rip.evidence.rtk.*` 已随授权台账整体下线）。
+    let mut human_ids: Vec<&str> = doc
+        .graph
+        .nodes
+        .iter()
+        .filter(|n| n.node_type == workflow_engine::dsl::NodeTypeV1::Human)
+        .map(|n| n.id.as_str())
+        .collect();
+    human_ids.sort_unstable();
+    assert_eq!(
+        human_ids,
+        vec!["dedup_review", "evidence_record", "src_report_lint"]
     );
 }
 

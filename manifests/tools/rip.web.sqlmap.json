@@ -1,0 +1,111 @@
+{
+ "schema_version": "1",
+ "id": "rip.web.sqlmap",
+ "name": "sqlmap SQL Injection (host)",
+ "version": "1.0.8",
+ "kind": "tool",
+ "family": "network",
+ "description": "sqlmap 1.10 SQL 注入检测（batch 模式，结果落 out/）",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/sqlmap.sh",
+  "binary_sha256": "2800609d6a83eaff2038f8562d4425c1c42716026739ab8e686043a09ef4b205",
+  "argv_template": [
+   "-u",
+   "{{url}}",
+   "--batch",
+   "--output-dir={{out_dir}}",
+   "--level",
+   "3",
+   "--risk",
+   "1"
+  ],
+  "result_mode": "file",
+  "binary_target_sha256": "8f7cb32d1ecf7f8957e04eb02b735bc8b3140ef0fe41aebf1c659234c7c799e4"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "url"
+  ],
+  "properties": {
+   "url": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "url": "https://example.com/FUZZ"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/sqlmap",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

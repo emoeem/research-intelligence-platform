@@ -277,7 +277,7 @@ impl ServerHandler for McpServer {
         info.protocol_version = ProtocolVersion::V_2025_11_25;
         info.server_info = rmcp::model::Implementation::new(SERVER_NAME, SERVER_VERSION);
         info.instructions = Some(
-            "工具目录经 tools/list 分页发现（每条含标准 name 与 inputSchema）；详情用 rip.get_tool_schema 按需获取；执行用 rip.run_tool（T2 须带 authorization_ref），状态与取消用 rip.get_run_status / rip.cancel_run；背景读 resources，剧本读 prompts。"
+            "工具目录经 tools/list 分页发现（每条含标准 name 与 inputSchema）；详情用 rip.get_tool_schema 按需获取；执行用 rip.run_tool（宿主二进制或容器通道，直接派发），状态与取消用 rip.get_run_status / rip.cancel_run；背景读 resources，剧本读 prompts。"
                 .to_string(),
         );
         info

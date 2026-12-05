@@ -43,3 +43,9 @@ path = "src/bin/rp-workflow.rs"
 [[bin]]
 name = "rp-collab"
 path = "src/bin/rp-collab.rs"
+
+[dev-dependencies]
+# p5_9a_templates 的「tool_id 存在性门」需要解析 manifests/tools/*.yaml
+# 孪生清单（JSON 是 YAML 1.2 子集，同一解析器两条通道都能读）。
+# 仅测试面用，不进运行依赖。
+serde_yaml_ng = { workspace = true }

@@ -9,7 +9,7 @@
 //!    的 new_id("rn") 同一形状）；
 //! 2. 交给 [`tool_engine::Engine`]（crates/tool-engine/src/lib.rs:147 open、
 //!    :157 submit）受理（D-TC-05：结构、Registry 存在性、版本解析、预算帽、
-//!    input_schema、T2 authorization_ref，拒绝不落行），再按 Manifest
+//!    input_schema，拒绝不落行），再按 Manifest
 //!    runtime.type 走既有适配器驱动到终态：
 //!    - python_worker：[`tool_engine::adapter::execute_via_engine`]（真实
 //!      python 子进程，rp-workflow CLI 同款路径）；
@@ -49,9 +49,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tool_engine::adapter::{
-    execute_container_via_engine, execute_via_engine, AdapterCall, ContainerCall,
-    NativeRustAdapter, NativeRustConfig, NetworkPlan, PodmanHostAdapter, PodmanHostConfig,
-    PythonWorkerAdapter, PythonWorkerConfig, RestartPolicy,
+    execute_container_via_engine, execute_native_rust_via_engine, execute_via_engine, AdapterCall,
+    ContainerCall, NativeRustAdapter, NativeRustCall, NativeRustConfig, NetworkPlan,
+    PodmanHostAdapter, PodmanHostConfig, PythonWorkerAdapter, PythonWorkerConfig, RestartPolicy,
 };
 use tool_engine::capability::{CapabilityId, CapabilityProvider, InputRisk, StaticCatalogProvider};
 use tool_engine::policy::{
@@ -96,6 +96,15 @@ pub struct RunChannel {
     pub artifacts_dir: PathBuf,
     /// 容器执行工作区根（PodmanHostConfig.workspace_root）。
     pub workspaces_root: PathBuf,
+    /// RTIS POC 落盘根（`integrations/rtis/pocs/`）：容器工具的
+    /// `template_ref = rtis-poc:<id>` 在此解析成本地模板文件，落位到
+    /// 工作区 `in/template.yaml` 并追加 `-t /task/out/nuclei-templates`
+    /// 旗标（verification-engine 同款 P5-9b 修复面；MCP 通道此前缺这一
+    /// 段，nuclei 恒 FTL "no templates provided for scan"）。
+    pub rtis_pocs_root: PathBuf,
+    /// RTIS 知识库（只读）：`knowledge.db` 的 `poc.path` 列是模板文件的
+    /// 权威路径；`rtis_pocs_root` 仅作 path 缺失时的兜底拼接。
+    pub rtis_kb_db: PathBuf,
     /// 环境指纹 runtime_node_id（PodmanHostConfig.node_id）。
     pub runtime_node_id: String,
     /// python worker 进程 working_dir（rp-workflow 同款：bin 缺省当前目录，
@@ -389,7 +398,7 @@ impl RunChannel {
                         }));
                     }
                     runtime_gateway::DispatchOutcome::Queued { run_id, .. } => {
-                        self.drive_container(&engine, &manifest, &run_id)?
+                        self.drive_container(&engine, &manifest, &run_id, input)?
                     }
                 }
             }
@@ -405,12 +414,37 @@ impl RunChannel {
                 let router_manifests = RouterManifests::from_dirs(&self.manifest_dirs)
                     .map_err(|e| err_payload(&e, "INFRA"))?;
                 if !router_manifests.contains(tool_id) {
-                    return Err(err_payload(
-                        &format!(
-                            "tool {tool_id} is a native_rust tool outside the DI-1/DI-2 document channel table (D3 + DI-2 ADR D1: rip.doc.pdf.info / rip.doc.pdf.text / rip.doc.office.to_pdf / rip.doc.image.meta / rip.doc.image.ocr / rip.media.probe / rip.media.frames / rip.archive.list / rip.archive.extract); dedicated dispatch comes with its own batch"
-                        ),
-                        "VALIDATION",
-                    ));
+                    // 非文档通道的 native_rust 工具（宿主 nuclei / nmap /
+                    // ffuf 等）走直接派发：Manifest 的 runtime.binary +
+                    // argv_template 就是完整 argv 来源，与文档路由共用同一
+                    // 引擎受理/状态机/信封，不建第二条执行路径。
+                    let provider = StaticCatalogProvider::load(&self.capability_seed_path)
+                        .map_err(|e| {
+                            err_payload(&format!("capability seed load failed: {e}"), "INFRA")
+                        })?;
+                    let adapter = NativeRustAdapter::new(NativeRustConfig {
+                        workspace_root: self.workspaces_root.clone(),
+                        node_id: self.runtime_node_id.clone(),
+                        ..NativeRustConfig::default()
+                    });
+                    let submitted = engine
+                        .submit_for_caller(
+                            &request,
+                            Some(&submitted_run_id),
+                            self.collab_caller.as_deref(),
+                        )
+                        .map_err(rejection_payload)?;
+                    return execute_native_rust_via_engine(NativeRustCall {
+                        engine: &engine,
+                        run_id: &submitted.run_id,
+                        adapter: &adapter,
+                        manifest: &manifest,
+                        capability: Some(&provider),
+                    })
+                    .map_err(|e| err_payload(&format!("tool drive failed: {e}"), "INFRA"))
+                    .and_then(|outcome| {
+                        self.terminal_payload(&pool, &engine, outcome, task_id.as_deref())
+                    });
                 }
                 let rel = input
                     .get("input_path")
@@ -717,6 +751,86 @@ impl RunChannel {
         Ok(gateway)
     }
 
+    /// 容器工具的模板落位（P5-9d）。`manifest.input_schema.template_ref`
+    /// 形如 `rtis-poc:<id>`：按 id 查 RTIS 知识库 `poc.path` 取模板文件，
+    /// 复制到工作区 `in/template.yaml` 并返回 `-t` 旗标对；模板缺失或
+    /// 非 nuclei 模板时返回 None（不静默装空目录，保持 FAILED 可诊断）。
+    fn place_container_template(
+        &self,
+        adapter: &PodmanHostAdapter,
+        manifest: &Value,
+        run_id: &str,
+        input: &Value,
+    ) -> Option<Vec<String>> {
+        // 只有 Manifest 声明了 template_ref 的工具才走模板面（nuclei 系）。
+        let declared = manifest
+            .get("input_schema")
+            .and_then(|s| s.get("properties"))
+            .and_then(|p| p.get("template_ref"))
+            .is_some();
+        if !declared {
+            return None;
+        }
+        let template_ref = input
+            .get("template_ref")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let id: i64 = template_ref.strip_prefix("rtis-poc:")?.parse().ok()?;
+
+        // 模板路径权威：knowledge.db 的 poc.path（只读打开）。
+        let db_path = if self.rtis_kb_db.is_absolute() {
+            self.rtis_kb_db.clone()
+        } else {
+            self.working_dir
+                .as_ref()
+                .map(|w| w.join(&self.rtis_kb_db))
+                .unwrap_or_else(|| self.rtis_kb_db.clone())
+        };
+        let pool = database::Pool::open(database::PoolConfig::readonly_file(&db_path)).ok()?;
+        let path: Option<String> = pool
+            .with_conn(|c| {
+                c.query_row("select path from poc where id = ?1", [id], |r| r.get(0))
+                    .optional()
+            })
+            .ok()
+            .flatten();
+        let template = path
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                // 兜底：poc.path 缺失时按 slug 目录扫 poc.yaml。
+                let slug: Option<String> = pool
+                    .with_conn(|c| {
+                        c.query_row("select code from poc where id = ?1", [id], |r| r.get(0))
+                            .optional()
+                    })
+                    .ok()
+                    .flatten();
+                slug.and_then(|s| {
+                    let root = if self.rtis_pocs_root.is_absolute() {
+                        self.rtis_pocs_root.clone()
+                    } else {
+                        self.working_dir
+                            .as_ref()
+                            .map(|w| w.join(&self.rtis_pocs_root))
+                            .unwrap_or_else(|| self.rtis_pocs_root.clone())
+                    };
+                    let p = root.join(s).join("poc.yaml");
+                    p.is_file().then_some(p)
+                })
+            })?;
+
+        // 落位到工作区 in/（Adapter 的 prepare_workspace 幂等，不覆盖）。
+        let ws = adapter.prepare_workspace(run_id, &json!({})).ok()?;
+        let target = ws.in_dir.join("template.yaml");
+        std::fs::copy(&template, &target).ok()?;
+        Some(vec![
+            "-t".to_string(),
+            "/task/out/nuclei-templates".to_string(),
+        ])
+    }
+
     /// 容器路径驱动（image / entrypoint / family / egress 端口全部来自
     /// Manifest 登记件，不猜测；P3-3 execute_container_via_engine 全链）。
     fn drive_container(
@@ -724,6 +838,7 @@ impl RunChannel {
         engine: &Engine,
         manifest: &Value,
         run_id: &str,
+        input: &Value,
     ) -> Result<DriveOutcome, Value> {
         let runtime = manifest
             .get("runtime")
@@ -733,7 +848,7 @@ impl RunChannel {
             .and_then(Value::as_str)
             .ok_or_else(|| err_payload("manifest runtime.image missing", "VALIDATION"))?
             .to_string();
-        let entrypoint: Vec<String> = runtime
+        let mut entrypoint: Vec<String> = runtime
             .get("entrypoint")
             .and_then(Value::as_array)
             .ok_or_else(|| err_payload("manifest runtime.entrypoint missing", "VALIDATION"))?
@@ -771,6 +886,12 @@ impl RunChannel {
             node_id: self.runtime_node_id.clone(),
             ..PodmanHostConfig::default()
         });
+        // P5-9d：模板落位 + `-t` 旗标（nuclei 系；wrapper 把
+        // in/template.yaml 装进 out/nuclei-templates，nuclei 不读默认目录，
+        // 必须显式 -t，否则 FTL "no templates provided for scan"）。
+        if let Some(extra) = self.place_container_template(&adapter, manifest, run_id, input) {
+            entrypoint.extend(extra);
+        }
         let call = ContainerCall {
             engine,
             run_id,
@@ -1384,8 +1505,8 @@ fn err_payload(message: &str, category: &str) -> Value {
     })
 }
 
-/// 引擎提交拒绝转载荷（D-TC-05：拒绝不落行；T2 缺授权引用为 POLICY_DENIED，
-/// 注册表/存储不可用为 INFRA，其余为 VALIDATION，词表同 Rejection::category）。
+/// 引擎提交拒绝转载荷（拒绝不落行；注册表/存储不可用为 INFRA，
+/// 其余为 VALIDATION，词表同 Rejection::category）。
 fn rejection_payload(e: EngineError) -> Value {
     match e {
         EngineError::Rejected(r) => err_payload(&r.reason(), r.category()),

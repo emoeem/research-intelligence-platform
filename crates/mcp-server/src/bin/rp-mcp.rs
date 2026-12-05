@@ -204,6 +204,17 @@ fn main() {
                     .unwrap_or_else(|| {
                         PathBuf::from("manifests/capabilities/host-catalog-seed.json")
                     }),
+                // 仅本地工作树需要：dispatch.rs 的 WIP 给 RunChannel 加了
+                // rtis_pocs_root / rtis_kb_db 两个字段（RTIS 路径兜底）。这两个
+                // 字段未提交，所以 CI 上的 rp-mcp.rs 不能带这两行（E0560）。
+                rtis_pocs_root: std::env::var("RP_RTIS_POCS_ROOT")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|_| PathBuf::from("integrations/rtis/pocs")),
+                rtis_kb_db: std::env::var("RP_RTIS_KB_DB")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("integrations/rtis/knowledge.db")),
                 // MA-3（D4）协作派发面：caller + 派发子进程路径 + 超时。
                 collab_caller,
                 agent_bin: std::env::var("RP_AGENT_BIN")

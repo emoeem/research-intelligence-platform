@@ -1,0 +1,117 @@
+{
+ "schema_version": "1",
+ "id": "rip.web.gobuster",
+ "name": "Gobuster Dir Brute (host)",
+ "version": "1.0.4",
+ "kind": "tool",
+ "family": "network",
+ "description": "gobuster 3.8 目录爆破",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/gobuster",
+  "binary_sha256": "baa100d85cdcb6db497acfc5dc4ff83e0825081025db3a6a9c80f9b099710d06",
+  "argv_template": [
+   "dir",
+   "-u",
+   "{{url}}",
+   "-w",
+   "{{wordlist}}",
+   "-o",
+   "{{out_dir}}/gobuster.txt",
+   "-t",
+   "20",
+   "--no-error"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "url",
+   "wordlist"
+  ],
+  "properties": {
+   "url": {
+    "type": "string"
+   },
+   "wordlist": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "url": "https://example.com/FUZZ",
+    "wordlist": "/usr/share/wordlists/dirb/common.txt"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/gobuster",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

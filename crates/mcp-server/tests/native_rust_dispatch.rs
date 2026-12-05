@@ -90,6 +90,8 @@ impl Fixture {
             agent_bin: std::path::PathBuf::from("target/debug/rp-agent"),
             kc_bin: std::path::PathBuf::from("target/debug/rp-kc"),
             ingest_bin: std::path::PathBuf::from("target/debug/rp-ingest"),
+            rtis_pocs_root: PathBuf::from("integrations/rtis/pocs"),
+            rtis_kb_db: PathBuf::from("integrations/rtis/knowledge.db"),
             subtask_timeout_s: 600,
         }
     }
@@ -540,15 +542,13 @@ fn dispatch_vocab_outside_rejected_by_resolver_gate() {
     );
 }
 
-/// 通道表外 native_rust assign 工具（B 组准入钉值齐备：rip.knowledge.document.fetch
-/// 正式登记件）→ 承载范围守卫拒绝（DI-3/RT-4 迁移后 assign 决策到达派发面，
-/// 通道表守卫词形零漂移——D3 判据 4 派发行为面断言之一）。
+/// 通道表外 native_rust 工具：不再被承载范围守卫拒绝，走通用 native 直派
+/// （Manifest 的 runtime.binary + argv_template 即完整 argv；本用例钉值齐备
+/// 但宿主无该二进制，因此在 PREPARING 阶段以 NATIVE_BINARY_MISSING 终止，
+/// 证明「已进入派发链」而不是被守卫挡在门外）。
 #[test]
-fn native_rust_tool_outside_channel_table_rejected() {
+fn native_rust_tool_outside_channel_table_dispatched_directly() {
     let fix = fixture("scope");
-    // B 组正式登记件（binary 绝对路径 + 64hex 钉值 → Resolver assign）；
-    // 通道表零扩展（RT-3-TASK §1/A2：dedicated dispatch comes with its own
-    // batch）→ run_tool 承载范围守卫拒绝，消息词形与迁移前一致。
     let official = std::fs::read_to_string(
         repo_root().join("manifests/tools/rip.knowledge.document.fetch.json"),
     )
@@ -556,15 +556,15 @@ fn native_rust_tool_outside_channel_table_rejected() {
     let doc: Value = serde_json::from_str(&official).expect("official manifest json");
     register_probe_manifest(&fix, &doc);
     let channel = fix.channel();
-    let err = channel
+    let out = channel
         .run_tool(&json!({
             "tool_id": "rip.knowledge.document.fetch",
             "input": {"url": "http://example.com/", "allow_domain": ["example.com"]},
         }))
-        .expect_err("non-channel-table native tool rejected");
-    let message = err["error"]["message"].as_str().unwrap();
+        .expect("direct native dispatch returns an envelope, not a guard rejection");
+    let code = out["error"]["code"].as_str().unwrap_or_default();
     assert!(
-        message.contains("outside the DI-1/DI-2 document channel table"),
-        "承载范围守卫语义（DI-2 九工具清单更新）：{message}"
+        matches!(code, "NATIVE_BINARY_MISSING" | "NATIVE_IDENTITY_UNPINNED"),
+        "应进入 native 派发链并在 PREPARING 因宿主缺件终止，实际 code={code}"
     );
 }

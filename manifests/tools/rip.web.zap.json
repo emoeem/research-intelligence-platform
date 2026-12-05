@@ -1,0 +1,109 @@
+{
+ "schema_version": "1",
+ "id": "rip.web.zap",
+ "name": "ZAP Baseline Scanner (host)",
+ "version": "1.0.1",
+ "kind": "tool",
+ "family": "network",
+ "description": "OWASP ZAP 2.17 baseline 被动扫描（宿主原生，-cmd -quickurl -quickout），JSON 报告落 out/zap.json",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/media/emo/code/pensting/research-platform/tools/host-wrappers/zap-baseline.sh",
+  "binary_sha256": "cef6302c443f06f1523e23bf185dc66af71883180c0e8418067d325d91fc14fd",
+  "binary_target_sha256": "14cbae7c389e1b9fdbfe43dab82163f44e486a391792f1fc74e77e7092f38999",
+  "argv_template": [
+   "-Xmx1024m",
+   "-cmd",
+   "-quickurl",
+   "{{target}}",
+   "-quickout",
+   "{{out_dir}}/zap.json",
+   "-config",
+   "api.disablekey=true"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "target"
+  ],
+  "properties": {
+   "target": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    80,
+    443
+   ],
+   "note": "目标由 input.target 给出"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "target": "https://example.com"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/share/zaproxy/zap.sh",
+  "license": "Apache-2.0",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 zap.sh -cmd -quickurl 实测产出 16KB JSON 报告",
+  "known_limits": [
+   "baseline 为被动扫描，不含主动攻击规则",
+   "需要 Java 21 与可写 HOME"
+  ]
+ }
+}

@@ -63,127 +63,10 @@ pub fn shape_task(tool_id: &str, input: &Value) -> Result<Value, String> {
             }
         }
         "rip.ops.etl_status" => Vec::new(),
-        // ---- B4：rtk 五子命令（前缀子命令名 + 旗标映射，详见各 Manifest）----
-        "rip.evidence.rtk.auth" => {
-            let mut a = vec!["auth".to_string(), "check".to_string()];
-            if let Some(v) = obj.get("root").and_then(Value::as_str) {
-                a.push("--root".into());
-                a.push(v.to_string());
-            }
-            if let Some(v) = obj.get("today").and_then(Value::as_str) {
-                a.push("--today".into());
-                a.push(v.to_string());
-            }
-            a
-        }
-        "rip.evidence.rtk.ledger" => {
-            let mut a = vec!["ledger".to_string(), "sync".to_string()];
-            if let Some(v) = obj.get("root").and_then(Value::as_str) {
-                a.push("--root".into());
-                a.push(v.to_string());
-            }
-            if obj.get("check_mode").and_then(Value::as_bool) == Some(true) {
-                a.push("--check".into());
-            }
-            if obj.get("skip_auth").and_then(Value::as_bool) == Some(true) {
-                a.push("--skip-auth".into());
-            }
-            a
-        }
-        "rip.evidence.rtk.lint" => {
-            let paths = obj
-                .get("paths")
-                .and_then(Value::as_array)
-                .ok_or_else(|| "paths must be an array of strings".to_string())?;
-            if paths.is_empty() {
-                return Err("paths must not be empty".to_string());
-            }
-            let mut a = vec!["report".to_string(), "lint".to_string()];
-            for p in paths {
-                a.push(
-                    p.as_str()
-                        .ok_or_else(|| "paths items must be strings".to_string())?
-                        .to_string(),
-                );
-            }
-            for (key, flag) in [
-                ("allow", "--allow"),
-                ("require", "--require"),
-                ("any_of", "--any-of"),
-            ] {
-                if let Some(v) = obj.get(key).and_then(Value::as_str) {
-                    a.push(flag.to_string());
-                    a.push(v.to_string());
-                }
-            }
-            if obj.get("no_structure").and_then(Value::as_bool) == Some(true) {
-                a.push("--no-structure".into());
-            }
-            if obj.get("json_output").and_then(Value::as_bool) == Some(true) {
-                a.push("--json".into());
-            }
-            a
-        }
-        "rip.evidence.rtk.mcp" => {
-            let op = obj
-                .get("op")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "op must be \"list\" or \"call\"".to_string())?;
-            let mut a = vec!["mcp".to_string(), op.to_string()];
-            match op {
-                "list" => {}
-                "call" => {
-                    let name = obj
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| "mcp call requires name".to_string())?;
-                    a.push(name.to_string());
-                    if let Some(v) = obj.get("args_json").and_then(Value::as_str) {
-                        a.push(v.to_string());
-                    }
-                }
-                other => return Err(format!("unknown mcp op {other:?}")),
-            }
-            if let Some(v) = obj.get("server").and_then(Value::as_str) {
-                a.push("--server".into());
-                a.push(v.to_string());
-            }
-            if let Some(t) = obj.get("timeout_seconds").and_then(Value::as_u64) {
-                a.push("--timeout".into());
-                a.push(t.to_string());
-            }
-            a
-        }
-        "rip.evidence.rtk.scaffold" => {
-            let req = |key: &str| -> Result<String, String> {
-                obj.get(key)
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .ok_or_else(|| format!("{key} must be a string"))
-            };
-            let mut a = vec![
-                "scaffold".to_string(),
-                req("dir")?,
-                "--engagement".into(),
-                req("engagement")?,
-                "--client".into(),
-                req("client")?,
-                "--auth-ref".into(),
-                req("auth_ref")?,
-                "--window".into(),
-                req("window")?,
-                "--granted-by".into(),
-                req("granted_by")?,
-            ];
-            if let Some(v) = obj.get("report_to").and_then(Value::as_str) {
-                a.push("--report-to".into());
-                a.push(v.to_string());
-            }
-            if obj.get("force").and_then(Value::as_bool) == Some(true) {
-                a.push("--force".into());
-            }
-            a
-        }
+        // `rip.evidence.rtk.{auth,ledger,lint,mcp}` 四个分支已随授权台账工具
+        // 整体下线删除：对应的 Manifest 与可执行体都不再存在，分支永远不可达。
+        // 若它们再出现，会落到下面的 `_` 恒等分支（而不是被静默整形），
+        // 由 `rtk_tools_are_gone_and_fall_through_to_identity` 兜住。
         _ => {
             return Ok(input.clone());
         }
@@ -778,60 +661,26 @@ mod tests {
         assert!(shape_task("rip.kb.keyword_search", &json!({})).is_err());
     }
 
+    /// B4 已撤回：rtk 五子命令整体下线（Manifest 与可执行体都已删除）。
+    /// 这里断言的是**它们不再有整形规则**——任何 rtk id 都必须恒等穿过
+    /// `shape_task`，落到 `_` 分支，绝不能命中残留的专用分支。
     #[test]
-    fn shape_task_maps_b4_rtk_subcommands() {
-        let t = shape_task("rip.evidence.rtk.auth", &json!({"root": "runs/x"})).unwrap();
-        assert_eq!(t, json!({"args": ["auth", "check", "--root", "runs/x"]}));
-
-        let t = shape_task(
+    fn rtk_tools_are_gone_and_fall_through_to_identity() {
+        for id in [
+            "rip.evidence.rtk.auth",
             "rip.evidence.rtk.ledger",
-            &json!({"check_mode": true, "skip_auth": false}),
-        )
-        .unwrap();
-        assert_eq!(t, json!({"args": ["ledger", "sync", "--check"]}));
-
-        let t = shape_task(
             "rip.evidence.rtk.lint",
-            &json!({"paths": ["reports/a.md"], "allow": "local\\.test", "json_output": true}),
-        )
-        .unwrap();
-        assert_eq!(
-            t,
-            json!({"args": ["report", "lint", "reports/a.md", "--allow", "local\\.test", "--json"]})
-        );
-        assert!(shape_task("rip.evidence.rtk.lint", &json!({"paths": []})).is_err());
-        assert!(shape_task("rip.evidence.rtk.lint", &json!({})).is_err());
-
-        let t = shape_task("rip.evidence.rtk.mcp", &json!({"op": "list"})).unwrap();
-        assert_eq!(t, json!({"args": ["mcp", "list"]}));
-
-        let t = shape_task(
             "rip.evidence.rtk.mcp",
-            &json!({"op": "call", "name": "t", "args_json": "{\"x\":1}"}),
-        )
-        .unwrap();
-        assert_eq!(t, json!({"args": ["mcp", "call", "t", "{\"x\":1}"]}));
-        assert!(shape_task("rip.evidence.rtk.mcp", &json!({"op": "call"})).is_err());
-        assert!(shape_task("rip.evidence.rtk.mcp", &json!({"op": "nope"})).is_err());
-
-        let t = shape_task(
             "rip.evidence.rtk.scaffold",
-            &json!({
-                "dir": "runs/e1", "engagement": "e1", "client": "c",
-                "auth_ref": "AUTH-1", "window": "2026-01-01~2026-02-01",
-                "granted_by": "g", "force": true
-            }),
-        )
-        .unwrap();
-        assert_eq!(
-            t,
-            json!({"args": [
-                "scaffold", "runs/e1", "--engagement", "e1", "--client", "c",
-                "--auth-ref", "AUTH-1", "--window", "2026-01-01~2026-02-01",
-                "--granted-by", "g", "--force"
-            ]})
-        );
-        assert!(shape_task("rip.evidence.rtk.scaffold", &json!({"dir": "runs/e1"})).is_err());
+        ] {
+            let input = json!({"paths": ["reports/a.md"], "op": "list", "root": "runs/x"});
+            let shaped = shape_task(id, &input).unwrap();
+            assert_eq!(shaped, input, "{id} 必须恒等返回，说明专用分支已删干净");
+            assert!(
+                shaped.get("args").is_none(),
+                "{id} 不得被整形成 {{args:[..]}}，否则旧分支仍在"
+            );
+        }
     }
 
     #[test]

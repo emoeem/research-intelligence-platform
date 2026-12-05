@@ -1,0 +1,114 @@
+{
+ "schema_version": "1",
+ "id": "rip.net.masscan",
+ "name": "Masscan Fast Port Scanner (host)",
+ "version": "1.0.4",
+ "kind": "tool",
+ "family": "network",
+ "description": "masscan 全端口高速扫描，JSON 结果落 out/masscan.json",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/masscan",
+  "binary_sha256": "99fce031d526ebf495585a6d5014a0b1c2e67176513496ae27edab8181c0da20",
+  "argv_template": [
+   "{{target}}",
+   "-p",
+   "{{ports}}",
+   "--rate",
+   "1000",
+   "-oJ",
+   "{{out_dir}}/masscan.json"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "target",
+   "ports"
+  ],
+  "properties": {
+   "target": {
+    "type": "string"
+   },
+   "ports": {
+    "type": "string"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "target": "https://example.com",
+    "ports": "1-1000"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/masscan",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

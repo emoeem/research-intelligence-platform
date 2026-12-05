@@ -1,0 +1,126 @@
+{
+ "schema_version": "1",
+ "id": "rip.net.nuclei",
+ "name": "Nuclei Template Scanner (host)",
+ "version": "1.0.6",
+ "kind": "tool",
+ "family": "network",
+ "description": "ProjectDiscovery nuclei v3：模板化漏洞扫描（CVE/暴露面/配置缺陷/默认口令），宿主原生二进制直跑，宿主模板库 /home/emo/.local/share/nuclei/nuclei-templates；模板库钉死绝对路径 /home/emo/.local/share/nuclei/nuclei-templates（native 执行 HOME 被钉到任务工作区，nuclei 默认目录不可见）",
+ "runtime": {
+  "type": "native_rust",
+  "binary": "/usr/bin/nuclei",
+  "binary_sha256": "05a54b2a2bc2fdf02e74fecd7979e409a79d6499614db912db40e12d3493530b",
+  "argv_template": [
+   "-u",
+   "{{target}}",
+   "-t",
+   "/home/emo/.local/share/nuclei/nuclei-templates/http/misconfiguration",
+   "-jsonl",
+   "-o",
+   "{{out_dir}}/nuclei.jsonl",
+   "-silent",
+   "-nc",
+   "-duc",
+   "-rl",
+   "8",
+   "-c",
+   "4",
+   "-timeout",
+   "8",
+   "-retries",
+   "1"
+  ],
+  "result_mode": "file"
+ },
+ "input_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "target"
+  ],
+  "properties": {
+   "target": {
+    "type": "string",
+    "description": "目标 URL 或 host"
+   },
+   "template_dir": {
+    "type": "string",
+    "default": "http/misconfiguration",
+    "description": "模板子目录（相对 nuclei-templates 根）"
+   }
+  }
+ },
+ "output_schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exit_code",
+   "stdout_bytes",
+   "stdout_capped",
+   "artifacts"
+  ],
+  "properties": {
+   "exit_code": {
+    "type": "integer"
+   },
+   "stdout_bytes": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "stdout_capped": {
+    "type": "boolean"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "object"
+    }
+   }
+  }
+ },
+ "resources": {
+  "cpu": "2",
+  "memory": "8Gi",
+  "timeout_seconds": 600,
+  "max_output_bytes": 8388608
+ },
+ "network": {
+  "mode": "egress_allowlist",
+  "egress": {
+   "ports": [
+    53,
+    80,
+    443,
+    8080,
+    8443
+   ],
+   "note": "目标由调用方在 input 给出，宿主 native 派发不经容器网络闸；此处仅登记常驻端口面。"
+  }
+ },
+ "secrets": [],
+ "permission_level": "T1",
+ "idempotent": false,
+ "health": {
+  "probe": {
+   "type": "none"
+  },
+  "on_run_recover": false
+ },
+ "examples": [
+  {
+   "input": {
+    "target": "https://example.com"
+   }
+  }
+ ],
+ "provenance": {
+  "origin": "opensource",
+  "source_path": "/usr/bin/nuclei",
+  "license": "varies",
+  "dependencies": [],
+  "tested": "2026-12-02 宿主 env -i 清环境直跑验证（PATH/HOME/TMPDIR/LANG 白名单）",
+  "known_limits": [
+   "宿主二进制版本随系统升级漂移，binary_sha256 失配时执行面 NATIVE_IDENTITY_UNPINNED 拒绝派发"
+  ]
+ }
+}

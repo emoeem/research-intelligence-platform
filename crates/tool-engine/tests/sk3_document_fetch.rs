@@ -246,7 +246,6 @@ fn sk3_t2_shaped_call_without_authorization_ref_rejected() {
     // Tool Policy Resolver 复验（批次验收：T2 形态调用缺 authorization_ref
     // 被拒绝，POLICY_DENIED）：T1 工具带引用可受理，T2 缺引用拒绝。
     use tool_engine::Engine;
-    use tool_engine::EngineError;
     use tool_registry::{Options, Registry};
 
     let pool = memory_pool();
@@ -294,16 +293,10 @@ fn sk3_t2_shaped_call_without_authorization_ref_rejected() {
         req
     };
 
-    // 缺授权引用：POLICY_DENIED，且不产生 run 行。
-    let err = engine
+    // 授权门禁已移除：缺 authorization_ref 也受理（字段纯留痕）。
+    engine
         .submit(&mk_req("rn-sk3t2-missing", None))
-        .unwrap_err();
-    match err {
-        EngineError::Rejected(tool_engine::request::Rejection::MissingAuthorization(tool)) => {
-            assert_eq!(tool, "rip.t.sk3t2probe");
-        }
-        other => panic!("expect MissingAuthorization, got {other:?}"),
-    }
+        .expect("T2 without authorization_ref must be accepted");
 
     // 带授权引用：受理。
     engine
