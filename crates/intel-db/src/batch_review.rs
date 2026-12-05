@@ -1096,24 +1096,50 @@ fn rtis_poc_id(candidate_id: &str) -> Option<i64> {
     rest.parse::<i64>().ok()
 }
 
-const RTIS_OVERLAY_DEFAULT: &str = "integrations/rtis/curation/k_meta_overlay.json";
-const RTIS_CORPUS_DEFAULT: &str = "integrations/rtis/knowledge.db";
-
-fn rtis_overlay_path() -> std::path::PathBuf {
-    std::env::var("RP_SEARCH_CURATION_OVERLAY")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from(RTIS_OVERLAY_DEFAULT))
+/// 领域导出根：`RIP_DOMAIN_EXPORT` 指向 domain 自己宣告的导出目录。
+///
+/// core **不猜** domain 的目录布局（`integrations/rtis/...` 这类默认值在这里
+/// 一律不写死）。未挂载时返回 `None`，由调用方决定 fail-closed 还是跳过。
+fn domain_export_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("RIP_DOMAIN_EXPORT").map(std::path::PathBuf::from)
 }
 
-fn rtis_corpus_path() -> std::path::PathBuf {
-    std::env::var("RP_RTIS_DB")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from(RTIS_CORPUS_DEFAULT))
+/// curation overlay 路径：显式 `RP_SEARCH_CURATION_OVERLAY` 优先；否则由
+/// domain 导出根推导（`<export>/rtis/k_meta_overlay.json`）。两者都缺 → 报错，
+/// 不落回仓库内固定路径（否则又变成 core 写 domain 目录）。
+fn overlay_path() -> IntelResult<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("RP_SEARCH_CURATION_OVERLAY") {
+        return Ok(std::path::PathBuf::from(p));
+    }
+    domain_export_dir()
+        .map(|d| d.join("rtis").join("k_meta_overlay.json"))
+        .ok_or_else(|| {
+            IntelError::Invalid(
+                "rtis curation overlay 未挂载：设 RP_SEARCH_CURATION_OVERLAY（文件）或 RIP_DOMAIN_EXPORT（domain 导出根）".into(),
+            )
+        })
+}
+
+/// 语料库路径：显式 `RP_RTIS_DB` 优先；否则由 domain 导出根推导。
+fn corpus_path() -> IntelResult<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("RP_RTIS_DB") {
+        return Ok(std::path::PathBuf::from(p));
+    }
+    domain_export_dir()
+        .map(|d| d.join("rtis").join("knowledge.db"))
+        .ok_or_else(|| {
+            IntelError::Invalid(
+                "rtis 语料库未挂载：设 RP_RTIS_DB（文件）或 RIP_DOMAIN_EXPORT（domain 导出根）".into(),
+            )
+        })
 }
 
 /// overlay 原子写：同目录临时文件 + rename（半写不留痕）。updated_at 顺带
 /// 刷新；键序/schema 其余部分原样保留。
-fn write_rtis_overlay_atomic(path: &std::path::Path, overlay: &Value) -> IntelResult<()> {
+///
+/// 写的是**调用方指定的路径**（caller 已通过环境变量把 domain 侧导出位置
+/// 交进来），不是仓库内的固定 domain 目录 —— core 不拥有点位，只执行写入。
+fn write_overlay_atomic(path: &std::path::Path, overlay: &Value) -> IntelResult<()> {
     let mut out = overlay.clone();
     out["updated_at"] = json!(domain::time::now_iso());
     let tmp = path.with_extension("json.tmp");
@@ -1139,7 +1165,7 @@ fn apply_rtis_overlay(
     domain: &str,
     items: &[ApplyItem],
 ) -> IntelResult<Value> {
-    let overlay_path = rtis_overlay_path();
+    let overlay_path = overlay_path()?;
     let raw = std::fs::read_to_string(&overlay_path).map_err(|e| {
         IntelError::Invalid(format!(
             "rtis curation overlay {} unreadable: {e}",
@@ -1158,7 +1184,7 @@ fn apply_rtis_overlay(
     {
         overlay["excluded_knowledge_ids"] = json!([]);
     }
-    let corpus = database::Pool::open(database::PoolConfig::readonly_file(rtis_corpus_path()))
+    let corpus = database::Pool::open(database::PoolConfig::readonly_file(corpus_path()?))
         .map_err(|e| IntelError::Invalid(format!("rtis corpus db unavailable: {e}")))?;
 
     let mut succeeded = 0usize;
@@ -1272,7 +1298,7 @@ fn apply_rtis_overlay(
             _ => {}
         }
     }
-    write_rtis_overlay_atomic(&overlay_path, &overlay)?;
+    write_overlay_atomic(&overlay_path, &overlay)?;
     let mut conn = pool.get()?;
     let mut tx = conn.transaction()?;
     for (item_id, decision, reviewer_s, log_reason) in &marked {
@@ -1306,7 +1332,7 @@ fn apply_rtis_overlay(
 /// rip_curation_provenance.batch_id 匹配才移除；excluded_knowledge_ids[]
 /// 按 id 移除）。返回 1 = 有移除，0 = 无痕迹（幂等）。
 fn undo_rtis_overlay_entry(poc_id: &i64, batch_id: &str) -> IntelResult<usize> {
-    let overlay_path = rtis_overlay_path();
+    let overlay_path = overlay_path()?;
     let raw = std::fs::read_to_string(&overlay_path).map_err(|e| {
         IntelError::Invalid(format!(
             "rtis curation overlay {} unreadable: {e}",
@@ -1338,7 +1364,7 @@ fn undo_rtis_overlay_entry(poc_id: &i64, batch_id: &str) -> IntelResult<usize> {
         removed += before - excluded.len();
     }
     if removed > 0 {
-        write_rtis_overlay_atomic(&overlay_path, &overlay)?;
+        write_overlay_atomic(&overlay_path, &overlay)?;
     }
     Ok(removed)
 }

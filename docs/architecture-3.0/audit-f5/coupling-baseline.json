@@ -58,13 +58,14 @@
       "coupling": "C-5",
       "location": "crates/intel-db/src/batch_review.rs",
       "patterns": [
+        "RTIS_OVERLAY_DEFAULT",
+        "RTIS_CORPUS_DEFAULT",
         "integrations/rtis/curation/k_meta_overlay\\.json",
-        "integrations/rtis/knowledge\\.db",
-        "fn write_rtis_overlay_atomic"
+        "integrations/rtis/knowledge\\.db"
       ],
       "owner": "architect",
-      "disposition": "S1 完成后消除：write_rtis_overlay_atomic 迁到 rtis-kit，core 改读 RIP_DOMAIN_EXPORT 指向的 overlay 产物",
-      "note": "core 写 domain 目录，反向数据流，最高危。"
+      "disposition": "S1 已消除（2026-12-05）：写面改为「caller 指定路径 + 原子写」，点位由 RIP_DOMAIN_EXPORT / RP_SEARCH_CURATION_OVERLAY / RP_RTIS_DB 三个环境变量注入，core 不写死 domain 目录布局。基线保留为防复发闸：任何人再把仓库内固定 domain 路径写回这个文件就会重新变红。",
+      "note": "原 C-5 = core 写 domain 目录（反向数据流，最高危）。S1 只改「点位从哪来」，不改「谁来写」——写入仍在内核，但目标路径由 domain 侧通过环境变量交进来，内核不再拥有点位。"
     }
   ]
 }
