@@ -1,5 +1,5 @@
 {
-  "note": "2026-12-05 更新：rip-semgrep-guard 更名 rp-semgrep-guard（ADR-001 命名规范），bin 文件重命名导致 blob 与路径变化；无内核实现逻辑改动。",
+  "note": "2026-12-05 三次更新，均无内核业务语义改动：①rip-semgrep-guard 更名 rp-semgrep-guard（ADR-001），bin 文件重命名；②清单基线跟随仓库更名重算（runtime.binary 路径 research-platform → rip-core）；③crates/intel-db/src/batch_review.rs 的 overlay/corpus 路径由常量改为 env 驱动（F5 C-5：切断 core 写 domain 目录，S1 的约定范围）。",
   "kernelCrates": [
     "crates/agent-engine/src",
     "crates/tool-engine/src",
@@ -33,7 +33,7 @@
     "crates/document-router/src/normalize.rs": "fe9e92e14f051365f5344cf78746ac74c0286bd2",
     "crates/document-router/src/router.rs": "c91e7064f920de370143604a9c6247c9e844508b",
     "crates/document-router/src/sniff.rs": "90e4fa3d092805b2f1c82c09ad9a3b9fc4192d50",
-    "crates/intel-db/src/batch_review.rs": "a71d23c21c8c5dbb17bb0d330a11308d9682509f",
+    "crates/intel-db/src/batch_review.rs": "b847625cc20eb8f63adc9ae732b3cfac5c790139",
     "crates/intel-db/src/bin/rp-batch-review.rs": "6b8768169f4e13cb9510b6dcc281a9c969815634",
     "crates/intel-db/src/bin/rp-db-migrate.rs": "6fb4a612f8ba29ab1596827b9a7de08152be0e3e",
     "crates/intel-db/src/bin/rp-skill-map.rs": "94665b064848ac08aee0f01f193fe9353078ea6d",
