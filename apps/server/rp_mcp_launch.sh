@@ -30,6 +30,10 @@ mkdir -p "${RP_WORKSPACES_ROOT}"
 export RP_RTIS_POCS_ROOT="${REPO}/integrations/rtis/pocs"
 export RP_RTIS_KB_DB="${REPO}/integrations/rtis/knowledge.db"
 
+# kit 目录（F5 C-4 之后 core 不再有默认值，必须由部署方给）：
+# 不设 = RTIS 只读源不激活（rp-agent / rp-context 都按「未安装」处理）。
+export RIP_RTIS_DIR="${REPO}/integrations/rtis"
+
 # 知识面（rp-kc donor-submit 经此 DSN；refinery V0001-V0010 自动入链）。
 export RP_PG_DSN="postgres://postgres:pgselftest@127.0.0.1:5432/postgres"
 

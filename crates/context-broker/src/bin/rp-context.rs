@@ -10,8 +10,8 @@
 //!
 //! 默认面（仓库根运行）：--db migrations/dev-p4.db（Agent 运行库副本，红线：
 //! platform*.db 不接）；源接 rulepack + registry + artifact + 独立只读
-//! RIP_PLUGIN_DB（默认 migrations/dev-p6.db）+ RTIS Adapter（默认 integrations/rtis，
-//! 可用 RIP_RTIS_DIR 覆盖）；缓存挂默认目录
+//! RIP_PLUGIN_DB（默认 migrations/dev-p6.db）+ RTIS Adapter（**只在设置了
+//! RIP_RTIS_DIR 时挂载，无默认路径**）；缓存挂默认目录
 //! （`$RIP_DATA_DIR/runtime/broker-cache`，缺省回落临时目录）。
 //!
 //! 装配前对 --db 幂等执行迁移（重复执行 no-op，migrate.rs 幂等机制）；
