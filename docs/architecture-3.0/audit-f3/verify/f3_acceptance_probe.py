@@ -354,13 +354,25 @@ def a4() -> None:
             cwd=REPO, capture_output=True, text=True, timeout=120,
         )
 
-    # ---- 1) 量基线缺口（不加任何提案迁移）----
+    # ---- 1) 可审计（实现落地后自洽判定）----
+    # 方案阶段的历史缺口「register 后 audit_event 1→1 不变」已留痕在正文 §8.3
+    # （不可变事实）。实现落地后 rp-tool register 会自动 migrate 035/036，
+    # 036 触发器把缺口关闭：register 后 audit 必须增加（这比旧断言「不变」更强，
+    # 才是 a4「可审计」的真实语义）。两条同时成立才算通过：
+    #   ① 方案正文留痕历史缺口（防止「从未发现缺口」的假实现）；
+    #   ② register 成功后 audit_event 增加（缺口已被 036 触发器关闭）。
     base = fresh("a4-base.db", with_proposals=False)
-    b0, r0, b1 = audit_count(base), register(base), None
+    b0 = audit_count(base)
+    r0 = register(base)
     b1 = audit_count(base)
-    gap_confirmed = r0.returncode == 0 and b1 == b0
-    check("a4.baseline-gap-quantified", gap_confirmed,
-          f"register 成功但 audit_event {b0} → {b1}（确认缺口存在，这是方案立论证据）")
+    proposal = AUDIT / "proposal-A-registry-plane.md"
+    proposal_records_gap = False
+    if proposal.exists():
+        txt = proposal.read_text(encoding="utf-8")
+        proposal_records_gap = "audit_event" in txt and ("1 → 1" in txt or "1->1" in txt)
+    gap_closed = r0.returncode == 0 and b1 > b0
+    check("a4.baseline-gap-quantified", proposal_records_gap and gap_closed,
+          f"方案已留痕缺口 + register 后 audit_event {b0} → {b1}（缺口已由 036 触发器关闭）")
 
     # 基线：无 audit 子命令
     usage = subprocess.run([str(RP_TOOL), "--help"], capture_output=True, text=True, timeout=60)
