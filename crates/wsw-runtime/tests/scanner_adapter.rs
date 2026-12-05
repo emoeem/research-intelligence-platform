@@ -47,9 +47,29 @@ fn image_exists(image: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// 真库与 `rt` 二进制都在位才跑真读数用例（V-9 词形：运行时数据不在位即 SKIP）。
+///
+/// 判据从「`rt.py` 在不在」改为「`rt` 可执行在不在」—— RTIS 侧已经把 Python
+/// 面移植成 Rust，问一个已删除的脚本在不在只会恒 SKIP（F5 C-2）。
 fn rtis_real_db_available() -> bool {
-    Path::new("/home/emo/.dsh/redteam/knowledge.db").exists()
-        && repo_root().join("integrations/rtis/rt.py").exists()
+    let kb = repo_root().join("integrations/rtis/knowledge.db");
+    let bin = repo_root().join("target/debug/rt");
+    kb.exists() && bin.is_file()
+}
+
+/// 给桩脚本置可执行位（Provider 只认「可执行文件」，不认解释器 + 脚本）。
+fn make_executable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perm = std::fs::metadata(path)
+            .unwrap_or_else(|e| panic!("stat {}: {e}", path.display()))
+            .permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(path, perm).expect("chmod 0755");
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// 本地靶场进程束（spawn + readiness 探活 + Drop 停机——用完即停纪律）。
@@ -332,7 +352,7 @@ fn zap_real_scan_local_range_end_to_end() {
 fn rtis_stub_delegation_matrix() {
     let tmp = std::env::temp_dir().join(format!("wsw7-rtis-matrix-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
-    let stub = tmp.join("rt.py");
+    let stub = tmp.join("rt");
     std::fs::write(
         &stub,
         r#"#!/usr/bin/env python3
@@ -357,10 +377,8 @@ print(json.dumps({"error": "unsupported"})); sys.exit(3)
 "#,
     )
     .unwrap();
-    let provider = RtisPocProvider {
-        rt_py: stub,
-        python: "python3".to_owned(),
-    };
+    make_executable(&stub);
+    let provider = RtisPocProvider { bin: stub };
     // 正例矩阵：元数据锚 + 回填 + 五态投影 not_tested。
     let frame = scan_rtis(&provider, 900008, "http://127.0.0.1:8080").expect("stub 正例");
     assert_eq!(frame["metadata"]["id"], 900008);
@@ -372,12 +390,10 @@ print(json.dumps({"error": "unsupported"})); sys.exit(3)
     let text = serde_json::to_string(&frame).unwrap();
     assert!(!text.contains("SECRET-POC-BODY-SHOULD-NOT-LEAK"));
     // 负例：exit 非零结构化透出（非 panic 非 0）。
-    let bad = tmp.join("rt_bad.py");
+    let bad = tmp.join("rt_bad");
     std::fs::write(&bad, "#!/usr/bin/env python3\nimport sys\nsys.exit(4)\n").unwrap();
-    let bad_provider = RtisPocProvider {
-        rt_py: bad,
-        python: "python3".to_owned(),
-    };
+    make_executable(&bad);
+    let bad_provider = RtisPocProvider { bin: bad };
     let err = scan_rtis(&bad_provider, 900008, "http://127.0.0.1:8080").expect_err("stub 负例");
     assert_eq!(err.category, "tool_unavailable");
     assert!(err.message.contains("poc get failed"));

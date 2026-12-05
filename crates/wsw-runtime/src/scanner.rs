@@ -367,8 +367,13 @@ mod tests {
 
     /// stub rt.py fixture（V-9：RTIS 单测零真实库依赖——D6；脚本经 python3
     /// 子进程走 RtisPocProvider run_json 既有面）。
-    fn write_stub_rt_py(dir: &Path) -> std::path::PathBuf {
-        let stub = dir.join("rt.py");
+    /// 写一个可执行的 `rt` 桩。
+    ///
+    /// 载体是二进制（RTIS 侧把 Python 面移植成了 Rust 的 `rt`），Provider 只
+    /// 认「一个可执行文件」，所以桩要带 shebang 且置可执行位 —— 不置位就是
+    /// `PermissionDenied`（EACCES），测的是 OS 而不是契约。
+    fn write_stub_rt(dir: &Path) -> std::path::PathBuf {
+        let stub = dir.join("rt");
         std::fs::write(
             &stub,
             r#"#!/usr/bin/env python3
@@ -392,7 +397,14 @@ if args.cmd == "poc" and args.action == "use":
 print(json.dumps({"error": "unsupported"})); sys.exit(3)
 "#,
         )
-        .expect("stub rt.py write");
+        .expect("stub rt write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perm = std::fs::metadata(&stub).expect("stub meta").permissions();
+            perm.set_mode(0o755);
+            std::fs::set_permissions(&stub, perm).expect("stub chmod");
+        }
         stub
     }
 
@@ -426,11 +438,8 @@ print(json.dumps({"error": "unsupported"})); sys.exit(3)
     fn scan_rtis_stub_matrix_poc_get_use_and_error() {
         let tmp = std::env::temp_dir().join(format!("wsw7-rtis-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
-        let stub = write_stub_rt_py(&tmp);
-        let provider = RtisPocProvider {
-            rt_py: stub,
-            python: "python3".to_owned(),
-        };
+        let stub = write_stub_rt(&tmp);
+        let provider = RtisPocProvider { bin: stub };
         // 正例：poc get 元数据锚 + poc use 回填（两接口帧全量在场）
         let frame = scan_rtis(&provider, 900008, "http://127.0.0.1:8080").expect("stub success");
         assert_eq!(frame["provider_id"], "rtis-poc");
@@ -449,12 +458,16 @@ print(json.dumps({"error": "unsupported"})); sys.exit(3)
         let projected = project_rtis(&frame);
         assert_eq!(projected["result_status"], "not_tested");
         // 负例：词表外 action（stub exit 3）→ 结构化错误透出（非 panic）
-        let bad = std::path::PathBuf::from(&tmp).join("rt_bad.py");
+        let bad = tmp.join("rt_bad");
         std::fs::write(&bad, "#!/usr/bin/env python3\nimport sys\nsys.exit(4)\n").unwrap();
-        let bad_provider = RtisPocProvider {
-            rt_py: bad,
-            python: "python3".to_owned(),
-        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perm = std::fs::metadata(&bad).unwrap().permissions();
+            perm.set_mode(0o755);
+            std::fs::set_permissions(&bad, perm).unwrap();
+        }
+        let bad_provider = RtisPocProvider { bin: bad };
         let err = scan_rtis(&bad_provider, 900008, "http://127.0.0.1:8080")
             .expect_err("stub failure surfaces");
         assert_eq!(err.category, "tool_unavailable");

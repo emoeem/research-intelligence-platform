@@ -23,11 +23,12 @@
       "location": "crates/verification-engine/src/provider.rs",
       "patterns": [
         "integrations/rtis/rt\\.py",
-        "\"python3\""
+        "\"python3\".to_owned()",
+        "python3 -I"
       ],
       "owner": "architect",
-      "disposition": "S4 完成后消除：rt.py -> rt 二进制（跟随 C-1 统一载体），python3 -> 直接 spawn rt",
-      "note": "唯一还停在 Python 载体的。"
+      "disposition": "S4 已消除（2026-12-05）：载体从「python3 + rt.py」改为直接 spawn kit 的 `rt` 二进制；路径不再由 core 拼 `integrations/rtis`，改读 RIP_RTIS_DIR / target 上溯。patterns 保留为防复发闸：写回 rt.py 或解释器路径即变红",
+      "note": "C-2 的实质是 core 认识「用哪个运行时 + 脚本叫什么」。S4 后只认一个可执行文件，运行时与脚本名都是 kit 的实现细节。"
     },
     {
       "rule": "DC-C3",
@@ -52,8 +53,8 @@
         "PathBuf::from\\(\"integrations/rtis\"\\)"
       ],
       "owner": "architect",
-      "disposition": "S5 完成后消除：装配点默认值改为环境变量派生，缺省不激活 RtisSource",
-      "note": "装配层默认路径，随 C-1 迁移。"
+      "disposition": "S5 完成后消除：装配点改读环境变量，缺省不激活",
+      "note": "RIP_RTIS_DIR 缺省 integrations/rtis。"
     },
     {
       "rule": "DC-C5",

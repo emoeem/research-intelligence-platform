@@ -94,34 +94,57 @@ pub trait VerificationProvider {
 }
 
 // ---------------------------------------------------------------------------
-// RTIS POC Provider（cli_subprocess；rt.py 既有接口）
+// RTIS POC Provider（cli_subprocess；kit 二进制既有接口）
 // ---------------------------------------------------------------------------
 
 /// RTIS POC 元数据与使用关系面（不执行 POC 内容；执行由具备探针能力的
 /// Provider 承载——本 Provider 提供「受控引用」给 Planner 与证据链）。
+///
+/// 载体是 kit 的 `rt` 二进制（crates/rtis-kit），**不是** 脚本 + 解释器：
+/// 解释器路径与脚本文件名都是 RTIS 侧的实现细节，写进内核等于把「用哪种
+/// 运行时」也变成契约（F5 C-2）。这里只要一个可执行文件。
 pub struct RtisPocProvider {
-    /// rt.py 绝对路径。
-    pub rt_py: PathBuf,
-    pub python: String,
+    /// kit 的 `rt` 可执行文件路径。
+    pub bin: PathBuf,
 }
 
 impl RtisPocProvider {
+    /// 从仓库根解析 `rt`：`RIP_RTIS_DIR/rt` → 上溯 `target/{release,debug}/rt`。
+    ///
+    /// 不写死 `integrations/rtis`：部署机把 kit 摆在别处是常态，硬编码会让
+    /// Provider 在没有该目录的机器上「静默不可用」而不是拿到明确路径。
     pub fn from_repo_root(root: &std::path::Path) -> Self {
+        if let Some(dir) = std::env::var_os("RIP_RTIS_DIR") {
+            let candidate = PathBuf::from(dir).join("rt");
+            if candidate.is_file() {
+                return Self { bin: candidate };
+            }
+        }
+        let mut dir = Some(root);
+        for _ in 0..8 {
+            let Some(d) = dir else { break };
+            for profile in ["release", "debug"] {
+                let candidate = d.join("target").join(profile).join("rt");
+                if candidate.is_file() {
+                    return Self { bin: candidate };
+                }
+            }
+            dir = d.parent();
+        }
+        // 都找不到时仍给出一个可诊断的路径（run_json 会报 spawn 失败）。
         Self {
-            rt_py: root.join("integrations/rtis/rt.py"),
-            python: "python3".to_owned(),
+            bin: root.join("target/debug/rt"),
         }
     }
 
     fn run_json(&self, args: &[&str]) -> Result<Value, String> {
-        let output = Command::new(&self.python)
-            .arg(&self.rt_py)
+        let output = Command::new(&self.bin)
             .args(args)
             .output()
-            .map_err(|e| format!("rt.py spawn failed: {e}"))?;
+            .map_err(|e| format!("rt spawn failed ({}): {e}", self.bin.display()))?;
         if !output.status.success() {
             return Err(format!(
-                "rt.py {} exit {}: {}",
+                "rt {} exit {}: {}",
                 args.first().unwrap_or(&""),
                 output.status,
                 String::from_utf8_lossy(&output.stderr)
@@ -130,17 +153,17 @@ impl RtisPocProvider {
                     .unwrap_or("")
             ));
         }
-        serde_json::from_slice(&output.stdout).map_err(|e| format!("rt.py json: {e}"))
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("rt json: {e}"))
     }
 
-    /// 受控引用与元数据（rt.py poc get --json；只取元数据与引用面）。
+    /// 受控引用与元数据（`poc get --json`；只取元数据与引用面）。
     pub fn resolve_metadata(&self, poc_id: i64) -> Result<Value, (ErrorCategory, String)> {
         self.run_json(&["poc", "get", "--id", &poc_id.to_string(), "--json"])
             .map_err(|e| (ErrorCategory::ToolUnavailable, e))
     }
 
-    /// 使用关系回填（rt.py poc use --id N --on TARGET --json；RTIS 现有
-    /// 接口的 sanctioned 写路径，回填纪律 §进门三件事 1）。
+    /// 使用关系回填（`poc use --id N --on TARGET --json`；RTIS 现有接口的
+    /// sanctioned 写路径，回填纪律 §进门三件事 1）。
     pub fn record_use(&self, poc_id: i64, used_on: &str) -> Result<Value, (ErrorCategory, String)> {
         self.run_json(&[
             "poc",
@@ -154,7 +177,7 @@ impl RtisPocProvider {
         .map_err(|e| (ErrorCategory::ToolUnavailable, e))
     }
 
-    /// 验证结论回填（P5-7：CONFIRMED 项经 rt.py poc update --verified --note
+    /// 验证结论回填（P5-7：CONFIRMED 项经 `poc update --verified --note`
     /// 回填 RTIS 既有接口；Finding 结论性证据状态以 RTIS 为准，§3.1。note
     /// 只带平台侧判定依据摘要，POC 正文/利用细节零复制，RTIS 红线）。
     pub fn record_verification(
