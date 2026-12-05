@@ -125,9 +125,32 @@ pub fn python_bin() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, OnceLock};
+
+    /// 本模块的多个用例都会读/写 `RT_HOME`、`RT_PYTHON` 等进程级环境变量。
+    /// `cargo test` 默认多线程跑同一二进制里的用例，环境变量是**进程全局**的，
+    /// 于是 `kit_home_prefers_rt_home` set_var 的 `/tmp/kit-probe` 会被
+    /// `kit_home_points_at_a_real_kit_directory` 读到，后者断言「像真的 kit 根」
+    /// 就必然炸——这是实测过的**并发抖动**（单线程 61 passed，默认并发偶发 1 failed）。
+    /// 凡是碰环境变量的用例都必须先拿这把锁，不能用 `--test-threads=1` 兜。
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn kit_home_points_at_a_real_kit_directory() {
+        let _g = env_guard();
+        // 显式清掉外部注入的 RT_HOME/REDTEAM_HOME：本用例验的是「没有 env 时的兜底解析」，
+        // 环境里若真有这两个变量（开发机常态），测的就不是同一件事了。
+        let old_rt = std::env::var("RT_HOME").ok();
+        let old_redteam = std::env::var("REDTEAM_HOME").ok();
+        unsafe {
+            std::env::remove_var("RT_HOME");
+            std::env::remove_var("REDTEAM_HOME");
+        }
         let home = kit_home();
         assert!(
             home.join("skills").is_dir(),
@@ -135,10 +158,20 @@ mod tests {
             home.display()
         );
         assert!(home.join("knowledge.db").is_file() || home.join("pocs").is_dir());
+        match old_rt {
+            Some(v) => unsafe { std::env::set_var("RT_HOME", v) },
+            None => unsafe { std::env::remove_var("RT_HOME") },
+        }
+        match old_redteam {
+            Some(v) => unsafe { std::env::set_var("REDTEAM_HOME", v) },
+            None => unsafe { std::env::remove_var("REDTEAM_HOME") },
+        }
     }
 
     #[test]
     fn expand_home_handles_tilde() {
+        let _g = env_guard();
+        let old_home = std::env::var("HOME").ok();
         unsafe {
             std::env::set_var("HOME", "/tmp/fake-home");
         }
@@ -146,10 +179,15 @@ mod tests {
         assert_eq!(expand_home("~"), PathBuf::from("/tmp/fake-home"));
         assert_eq!(expand_home("/abs/path"), PathBuf::from("/abs/path"));
         assert_eq!(expand_home("rel"), PathBuf::from("rel"));
+        match old_home {
+            Some(v) => unsafe { std::env::set_var("HOME", v) },
+            None => unsafe { std::env::remove_var("HOME") },
+        }
     }
 
     #[test]
     fn kit_home_prefers_rt_home() {
+        let _g = env_guard();
         let old = std::env::var("RT_HOME").ok();
         unsafe {
             std::env::set_var("RT_HOME", "/tmp/kit-probe");
@@ -163,6 +201,7 @@ mod tests {
 
     #[test]
     fn python_bin_defaults_to_python3() {
+        let _g = env_guard();
         let old = std::env::var("RT_PYTHON").ok();
         unsafe {
             std::env::remove_var("RT_PYTHON");

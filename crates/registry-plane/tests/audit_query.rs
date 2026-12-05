@@ -69,20 +69,42 @@ fn four_actions_leave_distinguishable_audit_rows() {
 
     // ① register ② upgrade ③ rollout ④ retire，各走真实写路径。
     let w1 = pool
-        .with_tx(|c| plane.register_with_audit(c, e1.clone(), "开发工程师", None).map_err(as_db))
+        .with_tx(|c| {
+            plane
+                .register_with_audit(c, e1.clone(), "开发工程师", None)
+                .map_err(as_db)
+        })
         .expect("register");
     let w2 = pool
-        .with_tx(|c| plane.upgrade(c, e2.clone(), "开发工程师", None).map_err(as_db))
+        .with_tx(|c| {
+            plane
+                .upgrade(c, e2.clone(), "开发工程师", None)
+                .map_err(as_db)
+        })
         .expect("upgrade");
     let w3 = pool
         .with_tx(|c| {
             plane
-                .set_rollout(c, &e2.entry_id, registry_plane::model::RolloutStage::Canary, 30, "灰度 30%", "架构师", None)
+                .set_rollout(
+                    c,
+                    registry_plane::store::RolloutChange {
+                        entry_id: &e2.entry_id,
+                        stage: registry_plane::model::RolloutStage::Canary,
+                        percent: 30,
+                        reason: "灰度 30%",
+                        actor: "架构师",
+                        correlation_id: None,
+                    },
+                )
                 .map_err(as_db)
         })
         .expect("rollout");
     let w4 = pool
-        .with_tx(|c| plane.retire(c, &e1.entry_id, "架构师", "被 1.0.1 取代", None).map_err(as_db))
+        .with_tx(|c| {
+            plane
+                .retire(c, &e1.entry_id, "架构师", "被 1.0.1 取代", None)
+                .map_err(as_db)
+        })
         .expect("retire");
 
     assert_eq!(w1.action, "registry.register");
@@ -90,7 +112,12 @@ fn four_actions_leave_distinguishable_audit_rows() {
     assert_eq!(w3.action, "registry.rollout");
     assert_eq!(w4.action, "registry.retire");
     // 四个 audit_event_id 必须互不相同（每条动作都有自己的记录）。
-    let ids = [w1.audit_event_id, w2.audit_event_id, w3.audit_event_id, w4.audit_event_id];
+    let ids = [
+        w1.audit_event_id,
+        w2.audit_event_id,
+        w3.audit_event_id,
+        w4.audit_event_id,
+    ];
     let mut sorted = ids.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
@@ -102,14 +129,30 @@ fn four_actions_leave_distinguishable_audit_rows() {
         .expect("query");
     let app_rows: Vec<_> = rows
         .iter()
-        .filter(|r| r.detail.as_deref().map(|d| d.contains("\"source\":\"app\"")).unwrap_or(false))
+        .filter(|r| {
+            r.detail
+                .as_deref()
+                .map(|d| d.contains("\"source\":\"app\""))
+                .unwrap_or(false)
+        })
         .collect();
-    assert_eq!(app_rows.len(), 4, "应有四条应用层记录，实得 {}", app_rows.len());
+    assert_eq!(
+        app_rows.len(),
+        4,
+        "应有四条应用层记录，实得 {}",
+        app_rows.len()
+    );
     for r in &app_rows {
         let d = r.detail.as_deref().unwrap_or("");
-        assert!(d.contains("\"kind\":\"model_provider\""), "detail 缺 kind: {d}");
+        assert!(
+            d.contains("\"kind\":\"model_provider\""),
+            "detail 缺 kind: {d}"
+        );
         assert!(d.contains("openai.compatible"), "detail 缺 entry_key: {d}");
-        assert_eq!(r.entity_id.as_deref(), Some(w_for(&r.action, &w1, &w2, &w3, &w4)));
+        assert_eq!(
+            r.entity_id.as_deref(),
+            Some(w_for(&r.action, &w1, &w2, &w3, &w4))
+        );
     }
 
     let _ = std::fs::remove_dir_all(db.parent().expect("parent"));
@@ -181,9 +224,15 @@ fn triggers_record_even_without_application_layer() {
         .expect("query all");
     let actions: Vec<&str> = all.iter().map(|r| r.action.as_str()).collect();
     for want in ["registry.register", "registry.upgrade", "registry.retire"] {
-        assert!(actions.contains(&want), "触发器应产生 {want}，实得 {actions:?}");
+        assert!(
+            actions.contains(&want),
+            "触发器应产生 {want}，实得 {actions:?}"
+        );
     }
-    assert!(rows.is_empty(), "这些都是触发器记录，缺省过滤应把 app 视图留空");
+    assert!(
+        rows.is_empty(),
+        "这些都是触发器记录，缺省过滤应把 app 视图留空"
+    );
 
     // 每条都由触发器写，actor 带 trigger: 前缀。
     for r in &all {
@@ -214,10 +263,18 @@ fn audit_rows_are_orderable_by_time() {
     let e1 = plane.validate_manifest_value(&v1).expect("v1");
     let e2 = plane.validate_manifest_value(&v2).expect("v2");
 
-    pool.with_tx(|c| plane.register_with_audit(c, e1.clone(), "开发工程师", None).map_err(as_db))
-        .expect("register");
-    pool.with_tx(|c| plane.upgrade(c, e2.clone(), "开发工程师", None).map_err(as_db))
-        .expect("upgrade");
+    pool.with_tx(|c| {
+        plane
+            .register_with_audit(c, e1.clone(), "开发工程师", None)
+            .map_err(as_db)
+    })
+    .expect("register");
+    pool.with_tx(|c| {
+        plane
+            .upgrade(c, e2.clone(), "开发工程师", None)
+            .map_err(as_db)
+    })
+    .expect("upgrade");
     pool.with_tx(|c| {
         plane
             .retire(c, &e1.entry_id, "架构师", "下线", None)
@@ -291,12 +348,20 @@ fn duplicate_and_downgrade_are_rejected_in_tx() {
     let plane = RegistryPlane::open(&repo_root()).expect("open plane");
     let v1 = with_hash(sample_manifest(), "1.0.0");
     let e1 = plane.validate_manifest_value(&v1).expect("v1");
-    pool.with_tx(|c| plane.register_with_audit(c, e1.clone(), "dev", None).map_err(as_db))
-        .expect("首次注册");
+    pool.with_tx(|c| {
+        plane
+            .register_with_audit(c, e1.clone(), "dev", None)
+            .map_err(as_db)
+    })
+    .expect("首次注册");
 
     // 同版本再注册 → 主键冲突。
     let dup = pool
-        .with_tx(|c| plane.register_with_audit(c, e1.clone(), "dev", None).map_err(as_db))
+        .with_tx(|c| {
+            plane
+                .register_with_audit(c, e1.clone(), "dev", None)
+                .map_err(as_db)
+        })
         .expect_err("重复注册必须被拒");
     let dup_msg = dup.to_string();
     assert!(

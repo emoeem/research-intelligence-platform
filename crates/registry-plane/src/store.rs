@@ -42,6 +42,27 @@ pub struct RegistryWrite {
     pub audit_event_id: i64,
 }
 
+/// 一次灰度变更的完整入参（[`RegistryPlane::set_rollout`] 的载荷）。
+///
+/// 独立成结构体而非裸参数：`reason` 与 `actor` 相邻且同为 `&str`，
+/// 位置传参时一次手滑就会把理由写成操作人、操作人写成理由，
+/// 落进 append-only 的审计流水后无法纠正。
+#[derive(Debug, Clone)]
+pub struct RolloutChange<'a> {
+    /// 目标注册项 ID（`<kind>:<entry_key>@<version>`）。
+    pub entry_id: &'a str,
+    /// 目标灰度阶段。
+    pub stage: RolloutStage,
+    /// 目标流量百分比（`0..=100`）。
+    pub percent: i64,
+    /// 变更理由（非空；进审计行）。
+    pub reason: &'a str,
+    /// 操作人（进审计行）。
+    pub actor: &'a str,
+    /// 关联 ID（可选；跨系统追溯用）。
+    pub correlation_id: Option<&'a str>,
+}
+
 impl RegistryPlane {
     /// 载入契约文件（`schemas/registry-entry/v1.json`）。
     pub fn open(root: &Path) -> Result<Self, RegistryError> {
@@ -79,7 +100,11 @@ impl RegistryPlane {
     ///
     /// 六步（方案 §4.1）：契约 → 版本可比 → 事务内重查版本（修 TOCTOU）→
     /// 写 entry + ext → 写灰度流水（stage 沿用 manifest）→ 同事务审计。
-    pub fn register(&self, conn: &Connection, entry: RegistryEntry) -> Result<RegistryWrite, RegistryError> {
+    pub fn register(
+        &self,
+        conn: &Connection,
+        entry: RegistryEntry,
+    ) -> Result<RegistryWrite, RegistryError> {
         self.register_with_audit(conn, entry, "registry-plane", None)
     }
 
@@ -94,7 +119,12 @@ impl RegistryPlane {
         // 版本严格递增必须在事务内重查：事务外读会与并发写形成 TOCTOU
         // （方案 §5.1，既有 tool-registry::validate::check_version_comparable
         // 就是事务外读的旧实现）。
-        check_version_comparable_in_tx(conn, entry.kind.as_str(), &entry.entry_key, &entry.version)?;
+        check_version_comparable_in_tx(
+            conn,
+            entry.kind.as_str(),
+            &entry.entry_key,
+            &entry.version,
+        )?;
 
         insert_entry_row(conn, &entry)?;
         insert_ext_rows(conn, &entry)?;
@@ -248,16 +278,23 @@ impl RegistryPlane {
     ///
     /// 事务内先撤销该 entry 上一条未撤销流水（`revoked_at`），再插新行——
     /// 历史不删不改进（append-only，方案 §4.4）。
+    ///
+    /// 参数收进 [`RolloutChange`]：`reason` / `actor` 两个相邻 `&str` 靠位置区分
+    /// 极易互换（互换后审计行的理由字段会写成操作人），用命名结构体把语义钉在
+    /// 字段名上，同时把参数个数收敛到 clippy 阈值内。
     pub fn set_rollout(
         &self,
         conn: &Connection,
-        entry_id: &str,
-        stage: RolloutStage,
-        percent: i64,
-        reason: &str,
-        actor: &str,
-        correlation_id: Option<&str>,
+        change: RolloutChange<'_>,
     ) -> Result<RegistryWrite, RegistryError> {
+        let RolloutChange {
+            entry_id,
+            stage,
+            percent,
+            reason,
+            actor,
+            correlation_id,
+        } = change;
         if !(0..=100).contains(&percent) {
             return Err(RegistryError::Contract(format!(
                 "rollout_percent {percent} 越界（0..=100）"
@@ -275,7 +312,9 @@ impl RegistryPlane {
             )));
         }
         if reason.trim().is_empty() {
-            return Err(RegistryError::Contract("rollout 变更需要非空 reason".into()));
+            return Err(RegistryError::Contract(
+                "rollout 变更需要非空 reason".into(),
+            ));
         }
         let current = load_entry(conn, entry_id)?
             .ok_or_else(|| RegistryError::NotFound(format!("registry_entry `{entry_id}`")))?;
@@ -377,7 +416,12 @@ pub fn emit_in_tx(
     Ok(conn.last_insert_rowid())
 }
 
-fn entry_detail(entry: &RegistryEntry, from: Option<&str>, to: Option<&str>, source: &str) -> String {
+fn entry_detail(
+    entry: &RegistryEntry,
+    from: Option<&str>,
+    to: Option<&str>,
+    source: &str,
+) -> String {
     json!({
         "kind": entry.kind.as_str(),
         "entry_key": entry.entry_key,
@@ -538,7 +582,10 @@ pub fn latest_version_in_tx(
 }
 
 /// 载入单条注册项。
-pub fn load_entry(conn: &Connection, entry_id: &str) -> Result<Option<RegistryEntry>, RegistryError> {
+pub fn load_entry(
+    conn: &Connection,
+    entry_id: &str,
+) -> Result<Option<RegistryEntry>, RegistryError> {
     let row = conn
         .query_row(
             "SELECT entry_id, kind, entry_key, version, contract_version, authority,
@@ -579,7 +626,10 @@ pub fn list_entries(
             AND (?3 IS NULL OR rollout_stage = ?3)
           ORDER BY kind, entry_key, version",
     )?;
-    let rows = stmt.query_map(database::rusqlite::params![kind, lifecycle, rollout_stage], row_to_entry)?;
+    let rows = stmt.query_map(
+        database::rusqlite::params![kind, lifecycle, rollout_stage],
+        row_to_entry,
+    )?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -613,7 +663,9 @@ pub fn row_to_entry_public(
 }
 
 fn row_to_entry(row: &database::rusqlite::Row<'_>) -> database::rusqlite::Result<RegistryEntry> {
-    use crate::model::{Authority, Governance, Lifecycle, PermissionLevel, RolloutStage, TrustLevel};
+    use crate::model::{
+        Authority, Governance, Lifecycle, PermissionLevel, RolloutStage, TrustLevel,
+    };
     let kind_s: String = row.get(1)?;
     let life_s: String = row.get(6)?;
     let gov_s: String = row.get(7)?;
@@ -625,7 +677,10 @@ fn row_to_entry(row: &database::rusqlite::Row<'_>) -> database::rusqlite::Result
         database::rusqlite::Error::FromSqlConversionFailure(
             0,
             database::rusqlite::types::Type::Text,
-            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())),
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                e.to_string(),
+            )),
         )
     };
     Ok(RegistryEntry {
@@ -738,15 +793,7 @@ pub fn query_audit(conn: &Connection, q: &AuditQuery) -> Result<Vec<AuditRow>, R
     let limit = if q.limit <= 0 { 200 } else { q.limit };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(
-        database::rusqlite::params![
-            q.since,
-            q.until,
-            q.action,
-            q.actor,
-            q.entry,
-            q.kind,
-            limit
-        ],
+        database::rusqlite::params![q.since, q.until, q.action, q.actor, q.entry, q.kind, limit],
         |r| {
             Ok(AuditRow {
                 event_id: r.get(0)?,

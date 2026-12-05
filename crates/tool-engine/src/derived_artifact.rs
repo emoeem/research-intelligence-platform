@@ -1,7 +1,7 @@
 //! Materialize immutable JSON derived from a successful ToolRun.
 
-use database::Pool;
 use database::rusqlite::OptionalExtension;
+use database::Pool;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;

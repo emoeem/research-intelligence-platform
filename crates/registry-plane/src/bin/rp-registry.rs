@@ -233,9 +233,9 @@ fn cmd_rollout(root: &Path, migrations: &Path, rest: &[String]) -> Result<i32, C
     let reason = require_flag(rest, "--reason")?;
     let stage = RolloutStage::parse(&stage_s)?;
     let percent = match flag_value(rest, "--percent") {
-        Some(v) => v.parse::<i64>().map_err(|_| {
-            CliError::Usage(format!("--percent 需要整数，收到 `{v}`"))
-        })?,
+        Some(v) => v
+            .parse::<i64>()
+            .map_err(|_| CliError::Usage(format!("--percent 需要整数，收到 `{v}`")))?,
         None => match stage {
             RolloutStage::On => 100,
             RolloutStage::Off | RolloutStage::Retired => 0,
@@ -248,7 +248,17 @@ fn cmd_rollout(root: &Path, migrations: &Path, rest: &[String]) -> Result<i32, C
     let pool = open_writable(&db, migrations)?;
     let write = pool.with_tx(|conn| {
         plane
-            .set_rollout(conn, &entry_id, stage, percent, &reason, &actor, None)
+            .set_rollout(
+                conn,
+                registry_plane::store::RolloutChange {
+                    entry_id: &entry_id,
+                    stage,
+                    percent,
+                    reason: &reason,
+                    actor: &actor,
+                    correlation_id: None,
+                },
+            )
             .map_err(as_db)
     })?;
     println!(
@@ -349,7 +359,7 @@ fn cmd_audit(_migrations: &Path, rest: &[String]) -> Result<i32, CliError> {
 
     match format.as_str() {
         "table" => {
-            println!("{:<26} {:<20} {:<18} {}", "TS", "ACTOR", "ACTION", "ENTRY");
+            println!("{:<26} {:<20} {:<18} ENTRY", "TS", "ACTOR", "ACTION");
             for r in &rows {
                 println!(
                     "{:<26} {:<20} {:<18} {}",
@@ -413,7 +423,13 @@ fn cmd_reconcile(root: &Path, migrations: &Path, rest: &[String]) -> Result<i32,
     match format.as_str() {
         "table" => {
             for d in &report.drifts {
-                println!("{:<16} {:<12} {:<28} {}", format!("{:?}", d.kind).to_uppercase(), d.domain, d.entry_key, d.message);
+                println!(
+                    "{:<16} {:<12} {:<28} {}",
+                    format!("{:?}", d.kind).to_uppercase(),
+                    d.domain,
+                    d.entry_key,
+                    d.message
+                );
             }
             println!(
                 "-- {} 条缺口，派生 {}，跳过 {}",
@@ -505,7 +521,8 @@ fn cmd_contract_test(root: &Path, migrations: &Path, rest: &[String]) -> Result<
 fn cmd_export(_migrations: &Path, rest: &[String]) -> Result<i32, CliError> {
     let db = require_flag(rest, "--db")?;
     let pool = open_readonly(&db)?;
-    let entries = pool.with_conn(|conn| store::list_entries(conn, None, None, None).map_err(as_db))?;
+    let entries =
+        pool.with_conn(|conn| store::list_entries(conn, None, None, None).map_err(as_db))?;
     let rows: Vec<JsonValue> = entries.iter().map(entry_json).collect();
     println!(
         "{}",
@@ -579,4 +596,3 @@ fn flag_value(rest: &[String], flag: &str) -> Option<String> {
 fn require_flag(rest: &[String], flag: &str) -> Result<String, CliError> {
     flag_value(rest, flag).ok_or_else(|| CliError::Usage(format!("缺少必需参数 {flag}")))
 }
-

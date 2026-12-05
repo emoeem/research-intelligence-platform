@@ -1,13 +1,15 @@
 //! 注册契约校验门面（方案 §3.1）。
 //!
-//! `schemas/registry-entry/v1.json` 是九类注册项的**结构**契约：公共字段
-//! 必填、枚举、`entry_key`/`version` pattern、九类 `ext` 白名单（`allOf`
-//! + `if/then` 分支）。本模块把它接进写入路径，让「提交注册项」的第一步
-//! 就是契约测试（a3 的「提交注册项 + 契约测试通过」）。
+//! `schemas/registry-entry/v1.json` 是九类注册项的**结构**契约：公共字段必填、
+//! 枚举、`entry_key`/`version` pattern、九类 `ext` 白名单（`allOf` 与 `if/then`
+//! 分支）。本模块把它接进写入路径，让「提交注册项」的第一步就是契约测试
+//! （a3 的「提交注册项 + 契约测试通过」）。
 //!
 //! 语义一致性（版本严格递增、ext 与 kind 匹配的后置判定、owner 表派生
-//! 一致）不在本模块：schema 只承诺结构合法，语义由 [`crate::store`] 与
+//! 一致）不在本模块。schema 只承诺结构合法，语义由 [`crate::store`] 与
 //! [`crate::reconcile`] 在写入路径上校验。
+//!
+//! 契约版本：v1（`schemas/registry-entry/v1.json` 与本节同版本号演进）。
 
 use std::path::{Path, PathBuf};
 
@@ -32,12 +34,10 @@ pub fn repo_root() -> PathBuf {
 /// 载入注册契约 schema（`schemas/registry-entry/v1.json`）。
 pub fn load_contract(root: &Path) -> Result<Value, RegistryError> {
     let path = root.join(CONTRACT_REL_PATH);
-    let raw = std::fs::read_to_string(&path).map_err(|e| {
-        RegistryError::Io(format!("{}: {e}", path.display()))
-    })?;
-    serde_json::from_str(&raw).map_err(|e| {
-        RegistryError::Contract(format!("{} 不是合法 JSON: {e}", path.display()))
-    })
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| RegistryError::Io(format!("{}: {e}", path.display())))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| RegistryError::Contract(format!("{} 不是合法 JSON: {e}", path.display())))
 }
 
 /// 契约文件本身是否是合法的 draft 2020-12 JSON Schema 文档。
@@ -89,9 +89,8 @@ pub fn parse_entry(schema: &Value, manifest: &Value) -> Result<RegistryEntry, Re
 pub fn load_manifest(path: &Path) -> Result<Value, RegistryError> {
     let raw = std::fs::read_to_string(path)
         .map_err(|e| RegistryError::Io(format!("{}: {e}", path.display())))?;
-    let value: Value = serde_yaml_ng::from_str(&raw).map_err(|e| {
-        RegistryError::Contract(format!("{} 解析失败: {e}", path.display()))
-    })?;
+    let value: Value = serde_yaml_ng::from_str(&raw)
+        .map_err(|e| RegistryError::Contract(format!("{} 解析失败: {e}", path.display())))?;
     if !value.is_object() {
         return Err(RegistryError::Contract(format!(
             "{} 顶层必须是映射/对象",
@@ -118,7 +117,8 @@ mod tests {
     #[test]
     fn sample_model_provider_passes_and_hash_recomputes() {
         let schema = load_contract(&root()).unwrap();
-        let man = load_manifest(&root().join("manifests/model-providers/openai.compatible.json")).unwrap();
+        let man = load_manifest(&root().join("manifests/model-providers/openai.compatible.json"))
+            .unwrap();
         let e = parse_entry(&schema, &man).expect("样例应通过契约与哈希复算");
         assert_eq!(e.entry_key, "openai.compatible");
         assert_eq!(e.kind.as_str(), "model_provider");
@@ -127,10 +127,15 @@ mod tests {
     #[test]
     fn tampered_hash_rejected() {
         let schema = load_contract(&root()).unwrap();
-        let mut man = load_manifest(&root().join("manifests/model-providers/openai.compatible.json")).unwrap();
+        let mut man =
+            load_manifest(&root().join("manifests/model-providers/openai.compatible.json"))
+                .unwrap();
         man["content_hash"] = Value::String("0".repeat(64));
         let err = parse_entry(&schema, &man).unwrap_err();
-        assert!(matches!(err, RegistryError::Contract(_)), "应报契约错：{err}");
+        assert!(
+            matches!(err, RegistryError::Contract(_)),
+            "应报契约错：{err}"
+        );
     }
 
     #[test]
@@ -161,6 +166,9 @@ mod tests {
             "rollout_stage": "on", "rollout_percent": 100, "source_system": "registry-plane",
             "ext": {"api_style": "openai-compatible", "models": ["m"]}
         });
-        assert!(validate_entry(&schema, &inst).is_err(), "大写 entry_key 应被拒");
+        assert!(
+            validate_entry(&schema, &inst).is_err(),
+            "大写 entry_key 应被拒"
+        );
     }
 }

@@ -7,7 +7,7 @@
 //! 第 2 条是本测试存在的主要价值 —— 它把「不改内核」从口头承诺变成 CI 会
 //! 红的机器判据（方案 §10 a3 行）。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use registry_plane::store::RegistryPlane;
@@ -112,7 +112,11 @@ fn new_model_provider_registers_without_touching_kernel() {
     let root = repo_root();
     let plane = RegistryPlane::open(&root).expect("open plane");
     let manifest = root.join("manifests/model-providers/openai.compatible.json");
-    assert!(manifest.exists(), "样例清单必须存在: {}", manifest.display());
+    assert!(
+        manifest.exists(),
+        "样例清单必须存在: {}",
+        manifest.display()
+    );
 
     let entry = plane.validate_manifest(&manifest).expect("清单契约必须过");
     assert_eq!(entry.kind.as_str(), "model_provider");
@@ -132,7 +136,10 @@ fn new_model_provider_registers_without_touching_kernel() {
     let second = std::env::temp_dir().join(format!("rp-a3-{}.json", std::process::id()));
     let mut v = raw.clone();
     let obj = v.as_object_mut().expect("object");
-    obj.insert("entry_key".into(), serde_json::json!("anthropic.compatible"));
+    obj.insert(
+        "entry_key".into(),
+        serde_json::json!("anthropic.compatible"),
+    );
     obj.insert(
         "ext".into(),
         serde_json::json!({
@@ -173,7 +180,9 @@ fn manifest_missing_required_field_is_rejected() {
 
     let tmp: PathBuf = std::env::temp_dir().join(format!("rp-a3-neg-{}.json", std::process::id()));
     std::fs::write(&tmp, serde_json::to_vec_pretty(&v).expect("ser")).expect("write");
-    let err = plane.validate_manifest(&tmp).expect_err("缺必填字段必须被拒");
+    let err = plane
+        .validate_manifest(&tmp)
+        .expect_err("缺必填字段必须被拒");
     assert!(
         err.to_string().contains("不满足契约"),
         "错误应指向契约不满足，实得: {err}"

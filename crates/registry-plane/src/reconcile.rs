@@ -69,7 +69,9 @@ pub struct ReconcileReport {
 impl ReconcileReport {
     /// 是否有 `MISSING_ENTRY`（CI 门禁判据）。
     pub fn has_missing(&self) -> bool {
-        self.drifts.iter().any(|d| d.kind == DriftKind::MissingEntry)
+        self.drifts
+            .iter()
+            .any(|d| d.kind == DriftKind::MissingEntry)
     }
 
     /// 是否有任何缺口。
@@ -172,10 +174,7 @@ pub fn reconcile(
                     entry_key: parsed.entry_key.clone(),
                     registry_version: None,
                     source_version: Some(parsed.version.clone()),
-                    message: format!(
-                        "清单有 {}@{}，注册面无",
-                        parsed.entry_key, parsed.version
-                    ),
+                    message: format!("清单有 {}@{}，注册面无", parsed.entry_key, parsed.version),
                 };
                 if !opt.derive {
                     report.drifts.push(missing);
@@ -195,7 +194,9 @@ pub fn reconcile(
                 }
             }
             Some(existing) => {
-                if existing.version != parsed.version || existing.content_hash != parsed.content_hash {
+                if existing.version != parsed.version
+                    || existing.content_hash != parsed.content_hash
+                {
                     report.drifts.push(Drift {
                         kind: DriftKind::VersionDrift,
                         domain: "manifest".into(),
@@ -240,61 +241,57 @@ pub fn reconcile(
 
     // ---- 2) owner 原表交叉核对（只对 authority='external' 的四类，可选） ----
     if opt.owner_check {
-    for (domain, sql) in [
-        (
-            "tool",
-            "SELECT tool_id FROM tool ORDER BY tool_id",
-        ),
-        (
-            "plugin",
-            "SELECT plugin_id FROM plugin ORDER BY plugin_id",
-        ),
-        ("skill", "SELECT skill_id FROM skill ORDER BY skill_id"),
-        (
-            "workflow",
-            "SELECT workflow_id FROM workflow ORDER BY workflow_id",
-        ),
-    ] {
-        let source_keys = query_ids(conn, sql)?;
-        report.scanned.push((domain.to_string(), source_keys.len()));
-        let registry_keys = registry_keys_of(conn, domain)?;
-        for k in &source_keys {
-            if !registry_keys.contains(k) {
-                report.drifts.push(Drift {
-                    kind: DriftKind::MissingEntry,
-                    domain: domain.to_string(),
-                    entry_key: k.clone(),
-                    registry_version: None,
-                    source_version: None,
-                    message: format!(
+        for (domain, sql) in [
+            ("tool", "SELECT tool_id FROM tool ORDER BY tool_id"),
+            ("plugin", "SELECT plugin_id FROM plugin ORDER BY plugin_id"),
+            ("skill", "SELECT skill_id FROM skill ORDER BY skill_id"),
+            (
+                "workflow",
+                "SELECT workflow_id FROM workflow ORDER BY workflow_id",
+            ),
+        ] {
+            let source_keys = query_ids(conn, sql)?;
+            report.scanned.push((domain.to_string(), source_keys.len()));
+            let registry_keys = registry_keys_of(conn, domain)?;
+            for k in &source_keys {
+                if !registry_keys.contains(k) {
+                    report.drifts.push(Drift {
+                        kind: DriftKind::MissingEntry,
+                        domain: domain.to_string(),
+                        entry_key: k.clone(),
+                        registry_version: None,
+                        source_version: None,
+                        message: format!(
                         "{domain} 原表有 `{k}`，注册面无：authority=external 的行由 owner crate \
                          提交清单派生（reconcile --derive 只派生清单层，不直接读原表版本，\
                          避免非 semver 版本的有损映射）"
                     ),
-                });
+                    });
+                }
+            }
+            for k in &registry_keys {
+                if !source_keys.contains(k) {
+                    report.drifts.push(Drift {
+                        kind: DriftKind::DanglingEntry,
+                        domain: domain.to_string(),
+                        entry_key: k.clone(),
+                        registry_version: None,
+                        source_version: None,
+                        message: format!("注册面有 `{k}`，{domain} 原表无"),
+                    });
+                }
             }
         }
-        for k in &registry_keys {
-            if !source_keys.contains(k) {
-                report.drifts.push(Drift {
-                    kind: DriftKind::DanglingEntry,
-                    domain: domain.to_string(),
-                    entry_key: k.clone(),
-                    registry_version: None,
-                    source_version: None,
-                    message: format!("注册面有 `{k}`，{domain} 原表无"),
-                });
-            }
-        }
-    }
     }
 
     // ---- 3) 快照列 vs 流水（§5.4） ----
     report.drifts.extend(check_rollout_snapshot(conn)?);
 
+    // 稳定排序：先 domain 再 entry_key，保证同一批输入两次 reconcile 的漂移清单
+    // 逐行一致（对比类用例依赖该确定性；用 sort_by_key 避免每轮比较都 clone）。
     report
         .drifts
-        .sort_by(|a, b| (a.domain.clone(), a.entry_key.clone()).cmp(&(b.domain.clone(), b.entry_key.clone())));
+        .sort_by_key(|d| (d.domain.clone(), d.entry_key.clone()));
     if report.derived == 0 && before == 0 {
         // 空注册面 + 未派生：这是迁移刚上线的正常状态，不是异常。
     }
@@ -303,7 +300,10 @@ pub fn reconcile(
 
 fn scan_manifests(root: &Path) -> Result<Vec<(PathBuf, Value)>, RegistryError> {
     let mut out = Vec::new();
-    let dirs = [root.join("manifests/tools"), root.join("manifests/model-providers")];
+    let dirs = [
+        root.join("manifests/tools"),
+        root.join("manifests/model-providers"),
+    ];
     for dir in dirs {
         if !dir.is_dir() {
             continue;
@@ -439,7 +439,11 @@ fn check_rollout_snapshot(conn: &Connection) -> Result<Vec<Drift>, RegistryError
 ///
 /// 只在 `--derive` 下调用；派生的行也留痕（`registry.register`，detail 标
 /// `derived=true`），所以「谁把历史项灌进来的」可查。
-fn derive_entry(conn: &Connection, parsed: &RegistryEntry, actor: &str) -> Result<(), RegistryError> {
+fn derive_entry(
+    conn: &Connection,
+    parsed: &RegistryEntry,
+    actor: &str,
+) -> Result<(), RegistryError> {
     let derived = RegistryEntry {
         lifecycle: Lifecycle::Registered,
         rollout_stage: crate::model::RolloutStage::Off,

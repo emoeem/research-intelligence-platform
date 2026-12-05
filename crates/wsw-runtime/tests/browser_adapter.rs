@@ -170,6 +170,29 @@ fn fresh_db(tag: &str) -> PathBuf {
     dir.join("test.db")
 }
 
+/// 测试专用 Adapter 配置：**显式把 workspace_root 钉到临时目录**。
+///
+/// `NativeRustConfig::default()` 的 workspace_root 是 `$HOME/rip-runtime/workspaces`
+/// （ADR §5 的生产口径）。本文件跑在沙箱/CI 里时 `$HOME` 常是只读的，于是
+/// `prepare_workspace` 的 `create_dir_all` 抛
+/// `workspace create failed: Read-only file system (os error 30)`，
+/// 三个用例（four_modes / selector_miss / timeout）全部假红——
+/// 红的是宿主写权限，不是浏览器捕获语义。
+///
+/// 该字段的文档注释本就写明「测试注入临时目录」，这里是把它兑现：
+/// 每个测试用独立子目录，互不干扰，测试结束由 udir/workspace 清理面回收。
+fn test_adapter_config(tag: &str) -> tool_engine::adapter::native_rust::NativeRustConfig {
+    let mut cfg = tool_engine::adapter::native_rust::NativeRustConfig::default();
+    let seq = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("wsw8-ws-{tag}-{seq}"));
+    std::fs::create_dir_all(&root).expect("测试 workspace_root 可建（临时目录）");
+    cfg.workspace_root = root;
+    cfg
+}
+
 /// user-data-dir 残留基线（判据 6：一次性 user-data-dir 终局清理 tmp 残留 = 0）。
 fn udir_count() -> usize {
     std::fs::read_dir(std::env::temp_dir())
@@ -203,9 +226,9 @@ fn run_capture(
         }
     }
     let params = BrowserCaptureParams::from_input(&input).expect("params 词表过");
-    let adapter = tool_engine::adapter::native_rust::NativeRustAdapter::new(
-        tool_engine::adapter::native_rust::NativeRustConfig::default(),
-    );
+    let adapter = tool_engine::adapter::native_rust::NativeRustAdapter::new(test_adapter_config(
+        "four-modes",
+    ));
     let manifest = test_manifest();
     let seq = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -586,9 +609,8 @@ fn browser_scope_metadata_host_rejected() {
     let db = fresh_db("scope");
     let engine =
         open_engine_with_manifest(&db, &repo_root(), Some(&test_manifest())).expect("engine");
-    let adapter = tool_engine::adapter::native_rust::NativeRustAdapter::new(
-        tool_engine::adapter::native_rust::NativeRustConfig::default(),
-    );
+    let adapter =
+        tool_engine::adapter::native_rust::NativeRustAdapter::new(test_adapter_config("timeout"));
     let manifest = test_manifest();
     let params = BrowserCaptureParams::from_input(&json!({
         "url": "http://169.254.169.254/latest/meta-data/",
