@@ -25,11 +25,12 @@
 | 8 个任务分支 | **全部已合入 main**（各分支 `main..branch` 独有提交 = 0） |
 | 推送 GitHub | **已完成**，`origin/main = main`，领先 0 |
 | 全量 `cargo test` | **全绿**（244 套件 / 0 failed） |
+| CI（GitHub Actions） | **全绿**：run `47479612681` 8 个 job 全 success（2026-12-05） |
 | 四道门禁 | **全 PASS**（契约 / 依赖方向 / 单模块构建 / 命名规范） |
 | 域耦合（item5 验收判据） | **violations=0**（曾 5 条） |
 | 仓库名/平台名区分 | **已完成**：ADR-001 + GitHub 仓库改名 `rip-core` + 本地目录改名 + Studio 项目名对齐 |
 
-**一句话**：架构 3.0 的七张卡、六项遗留、推送、命名全部收口。仓库当前全绿且已推送，剩下的是**真实业务验证**（见 §9）。
+**一句话**：架构 3.0 的七张卡、六项遗留、推送、命名全部收口，CI 八 job 全绿。仓库当前绿且已推送；真实数据通路与真实 HTTP 服务各验过一次（见 §12），唯一未验的是 PG 情报核通道（本机未起 PG）。
 
 ---
 
@@ -567,12 +568,23 @@ manifests / scripts / systemd unit 广泛引用，纯机械高风险），新命
    └─ rp-search-index query "Kingdee,金蝶" → 命中 rtis:weapon-candidate:900008
    详细输出见 §12 的实测记录表。
 
-2. 【验证】把 server 真起来，走一次 HTTP 检索
-   `apps/server/rp_server.py` 的 `_refresh_rtis_export()` 是 S2 新增的真实链路：
-   它在建索引前先 spawn `rt poc export-index`，把导出的 mtime 并入索引新鲜度判定。
-   **单测是 mock 的 subprocess**，真跑一遍才知道 `RT_BIN` 路径、超时、错误映射
-   在真实环境下对不对（`apps/server/test_unified_search_api.py` 已用假 rt 覆盖逻辑，
-   但假 rt 不会暴露真实二进制权限/路径问题）。
+2. ✅【已完成 2026-12-05】把 server 真起来，走一次 HTTP 检索
+   `RP_PORT=7899 RP_AUTH_TOKEN=... python3 apps/server/rp_server.py` 起服务后
+   `GET /api/curated-pocs/search?q=Kingdee&limit=3` → HTTP 200，`elapsed_ms 175.24`。
+   文件时间戳证明 S2 两条新链路在服务里真跑过：
+   - `rip-data/derived/rtis-neutral-index.json` 12:44:51 ← `_refresh_rtis_export()`
+     内部 spawn `rt poc export-index`
+   - `rip-data/derived/curated-poc-search.db` 12:45:24 ← `_ensure_curated_search_index()`
+     内部 spawn `rp-search-index build`
+   `total=0` 不是链路问题：`handle_curated_poc_search` 把 `--resource-type` 写死
+   `rtis_poc`（`rp_server.py:1766`），而 overlay `entries=0` 故该面无文档；
+   753 条在 `rtis_weapon_candidate` 面，用 CLI 同库可检索到
+   （`query --resource-type rtis_weapon_candidate --keywords COS` → 命中
+   `rtis:weapon-candidate:2`，见 §12）。
+   **未验证项**：`/api/search`（PG 情报核通道）在本机未通过 —— PG 未启动，
+   `rp-search-unified` 返回 `{"error":{"code":"pg_unavailable",...}}`，
+   服务映射成 502 `unified_search_bad_output`（信息不足，错误分类可改进）。
+   要在 PG 起来后复验这一条。
 
 3. 【补】`RIP_DUAL_RUN` 双跑（若准备上生产）—— §5.6
 
@@ -583,8 +595,28 @@ manifests / scripts / systemd unit 广泛引用，纯机械高风险），新命
 ```
 
 **判断「还要不要做」的原则**：本仓库当前的绿是「测试与静态检查的绿」。
-测试绿 ≠ 系统能跑。第 1 条已补上（真实数据通路验证通过），
-第 2 条仍需真启服务 —— 它是 S2 唯一还停留在 mock 层面的环节。
+测试绿 ≠ 系统能跑。第 1、2 条已补上（真实数据通路 + 真实 HTTP 服务各验一次）。
+仍未验证的只剩 PG 情报核通道（`/api/search`），前提是本机把 PG 起起来。
+
+---
+
+## 9.5 CI 状态（2026-12-05）
+
+**GitHub Actions 全绿**：run `47479612681`（提交 `abd0bfdf`）→
+8 个 job 全部 success —— SQLite performance smoke / 协议一致性载具（REST vs MCP）/
+Browser visual and accessibility gate / Python worker 测试 / Web 工作台 /
+PostgreSQL migrations and Phase 7 integration / Repository and dependency security gate /
+Rust workspace（测试与 clippy 零警告）。
+
+此前连续失败的两个 job 与对应修复：
+
+| Job | 症状 | 根因 | 修复 |
+|---|---|---|---|
+| PostgreSQL migrations | `no test target named \`run_manifest\` in \`intel-db\`` | item1 把 `run_manifest.rs` 与 `report_generation_e2e.rs` 搬到 `knowledge-orchestrator`，`ci.yml:82,85` 仍写 `-p intel-db` | `443f62b5` 改 `-p knowledge-orchestrator`；顺带修 `scripts/rip_p1_acceptance.sh:70` 的 `parser_pipeline` |
+| 协议一致性载具 | `rp-admin caller-add ... error: migrate /home/runner/work/**research-intelligence-platform**/.../migrations: No such file or directory` | 路径里是**旧仓库名**。`rp-admin` 的 `repo_root()` 用 `env!("CARGO_MANIFEST_DIR")`（编译期常量，把仓库路径烧进二进制）；CI cargo 缓存 key 只看 `Cargo.lock`，看不见仓库改名，于是复用指向旧绝对路径的旧产物 | `f391ea9b` 让路径运行时自愈（`RP_REPO_ROOT` → 编译期锚（若 `migrations/` 存在）→ 从 cwd/exe 上溯 8 层）+ `abd0bfdf` 缓存 key 加 `${{ github.event.repository.name }}` |
+
+**这两条是本次改名的真实代价，不是偶发**：仓库改名会打断所有「编译期绝对路径 +
+缓存」的组合。以后再改仓库名，记得同时看 CI 缓存 key。
 
 ---
 
@@ -628,6 +660,9 @@ manifests / scripts / systemd unit 广泛引用，纯机械高风险），新命
 ```bash
 cd /media/emo/code/pensting/rip-core
 export CARGO_TARGET_DIR=/media/emo/code/pensting/rip-core/target
+
+# 0. CI 状态（期望 success；gh 可用时）
+gh run list --limit 1 --repo emoeem/rip-core --json conclusion -q '.[0].conclusion'
 
 # 1. 推送状态（期望 0）
 git fetch origin main -q && git rev-list --count origin/main..main
@@ -674,6 +709,28 @@ cargo test --offline --workspace --no-fail-fast 2>&1 | grep -c "test result: FAI
 | `rp-search-index build` | `doc_count: 163876` / `fts_rows: 163876` / `schema_version: 8` / `elapsed_ms: 31757` |
 | 索引分布（`search_index_doc`） | catalog_entry 148500 / nuclei_template 14111 / **rtis_weapon_candidate 753** / document_markdown 284 / skill 125 / github_repo 79 / security_tool 22 / github_page 2 |
 | `rp-search-index query` | `--keywords "Kingdee,金蝶" --resource-type rtis_weapon_candidate` → 1 命中 `rtis:weapon-candidate:900008`（K3Cloud 金蝶） |
+| `rp-search-index query`（另一条） | `--keywords "COS" --resource-type rtis_weapon_candidate --include-candidates` → 5 命中，首条 `rtis:weapon-candidate:2`「腾讯云 COS 桶『万能重定向器』判定」 |
+
+**真实 HTTP 服务链路（2026-12-05 另验，补 §9 第 2 条）**：
+
+| 步骤 | 实测输出 |
+|---|---|
+| 起服务 | `RP_PORT=7899 RP_AUTH_TOKEN=... python3 apps/server/rp_server.py` → `listening http://127.0.0.1:7899 (db: migrations/platform.db, mode=ro)` |
+| `GET /api/curated-pocs/search?q=Kingdee&limit=3` | HTTP **200**，`elapsed_ms: 175.24`，`search_status: no_match`，`total: 0` |
+| `rtis-neutral-index.json` mtime | **12:44:51**（服务进程内 `_refresh_rtis_export()` spawn 出来的） |
+| `curated-poc-search.db` mtime | **12:45:24**（服务进程内 `_ensure_curated_search_index()` spawn 出来的） |
+| 索引分布回读 | 与上表完全一致（catalog 148500 / nuclei 14111 / **weapon_candidate 753** / …） |
+
+**为什么 `total=0` 不是失败**：`handle_curated_poc_search` 把 `--resource-type` 写死成
+`rtis_poc`（`apps/server/rp_server.py:1766`），而 overlay `k_meta_overlay.json` 当前
+`entries=0`，所以 `rtis_poc` 面确实没有文档。753 条在 `rtis_weapon_candidate` 面。
+**这是产品面的待办，不是链路缺陷**：若要让 Web 工作台搜到候选武器，需要给该接口
+开口子传 `resource_type`，或让 overlay 审核出真实 `entries`。
+
+**`/api/search`（PG 情报核通道）本机未通过**：PG 未启动时 `rp-search-unified` 返回
+`{"error":{"code":"pg_unavailable","message":"Pool(Error(Some(\"error connecting to server\")))"}}`，
+服务把它映射成 502 `unified_search_bad_output`（说的是「返回非 JSON」，实际是子进程
+stdout 有合法 JSON 但 rc=1，错误分类不准确 —— 这是可改进点，不是链路断）。
 
 **注意 `doc_count` 的构成**：`nuclei_template` 14111 条仍然进索引 —— 这是**另一条通路**
 （platform.db 的模板表），不是 S2 改的那条。S2 只负责 `rtis_weapon_candidate` 这 753 条。
