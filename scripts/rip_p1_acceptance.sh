@@ -67,7 +67,9 @@ else
 fi
 
 echo "== P1 parser pipeline local logic"
-if cargo test --offline -p intel-db --test parser_pipeline -- --test-threads=1 >/tmp/rip-p1-parser.log 2>&1; then
+# 2026-12-05 item1（V-01）拆分后 parser_pipeline 随编排面搬到 knowledge-orchestrator。
+# 同 CI 的 run_manifest：测试用 intel_db:: 的仓储 API，但包归属看文件在哪。
+if cargo test --offline -p knowledge-orchestrator --test parser_pipeline -- --test-threads=1 >/tmp/rip-p1-parser.log 2>&1; then
   PASS=$((PASS + 1))
   echo "[PASS] parser pipeline test command"
 else

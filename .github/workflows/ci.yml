@@ -74,11 +74,15 @@ jobs:
       - name: Phase 7 PostgreSQL integration tests
         run: cargo test --offline -p intel-db --test phase7_maintenance -- --test-threads=1
 
+      # 2026-12-05 item1（V-01）拆分后，run_manifest / report_generation_e2e 两个集成测试
+      # 随编排面整体搬到 knowledge-orchestrator；测试自己仍 use intel_db::*，
+      # 但那只是仓储 API，跑在哪个包里取决于文件在哪。-p 指错包会报
+      # "no test target named `run_manifest` in `intel-db` package"（CI 曾因此红）。
       - name: Research manifest and pins PostgreSQL integration tests
-        run: cargo test --offline -p intel-db --test run_manifest -- --test-threads=1
+        run: cargo test --offline -p knowledge-orchestrator --test run_manifest -- --test-threads=1
 
       - name: P5 plan-to-report PostgreSQL integration test
-        run: cargo test --offline -p intel-db --test report_generation_e2e -- --test-threads=1
+        run: cargo test --offline -p knowledge-orchestrator --test report_generation_e2e -- --test-threads=1
 
       - name: Report repository PostgreSQL integration tests
         run: cargo test --offline -p intel-db --test reports_pg -- --test-threads=1
