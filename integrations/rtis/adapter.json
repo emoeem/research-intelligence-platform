@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "source_id": "rtis",
+  "kind": "cli_json",
+  "description": "RTIS 只读知识栈对内核暴露的 CLI 协议。内核只按本文件驱动子进程，不认识任何子命令字面量；协议变更只改这里。",
+  "call": {
+    "search": {
+      "argv": ["poc", "search", "--q", "{query}", "--limit", "{limit}", "--json"],
+      "results_key": "results"
+    },
+    "get": {
+      "argv": ["poc", "get", "--id", "{id}", "--json"]
+    }
+  },
+  "item": {
+    "id_key": "id",
+    "title_key": "title",
+    "summary_key": "description",
+    "verified_key": "verified",
+    "ref_prefix": "kb:",
+    "uri_template": "rtis://poc/{id}"
+  }
+}

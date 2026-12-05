@@ -261,6 +261,9 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
         "integrations/rtis/bench_v2.mjs",
         "integrations/rtis/lexicon.json",
         "integrations/rtis/build_lexicon.mjs",
+        // 2026-12-05：F5 C-1 把内核侧的 RTIS 命令行协议抽成 kit 自有的描述文件，
+        // core 不再含子命令/参数名/结果键字面量。新增而非修改，正文被下面钉死。
+        "integrations/rtis/adapter.json",
         // 运行期副产物：跑 eri/shadow 就会把这些文件重写一遍，不是源码改动。
         "integrations/rtis/README.md",
         "integrations/rtis/adapter_audit.jsonl",
@@ -276,7 +279,7 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
     );
 
     // 例外的内容也被钉死：路径放行不等于内容放行，改了正文必须重新审阅并改这里的摘要。
-    let pinned_assets: [(&str, &str); 4] = [
+    let pinned_assets: [(&str, &str); 5] = [
         (
             "crates/rtis-kit/src/poc.rs",
             "2d03fc83e0958cf56d39773b8f610544c40ff2f2146484e02fb650c2ed48de1b",
@@ -294,6 +297,12 @@ fn b5_rtis_task_cli_exception_is_pinned_and_other_assets_stay_untouched() {
         (
             "integrations/rtis/rtis_mcp.mjs",
             "684ceee0fcc21791b2cc209b96476495dee763152cbcf4126526a36b726de024",
+        ),
+        (
+            // 2026-12-05 新增：kit 对内核暴露的只读协议（F5 C-1）。改这份文件
+            // 等于改内核与 RTIS 之间的契约，必须重审并更新摘要。
+            "integrations/rtis/adapter.json",
+            "f90367e3aa9608683cdf62767bd5b7a3fe0530d4b0f09074ee086c4a2481e582",
         ),
     ];
     for (path, expect) in pinned_assets {

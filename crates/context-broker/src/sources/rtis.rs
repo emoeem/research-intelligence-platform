@@ -2,9 +2,12 @@
 //! 对照 + 工具盘点:161 Adapter 纪律）。
 //!
 //! 红线：RTIS 本体零改动，只经 `rt` 二进制（crates/rtis-kit，`RT_HOME` = kit 目录）
-//! 只读调用：`poc search --q <kw> --limit N --json`（机器可读输出）与
-//! `poc get --id N --json`（L3 展开）。2026-12-03 之前这里是 `python3 -I rt.py`，
-//! 参数口径逐字不变，只换载体。超时与失败语义按设计稿 §13.6 对齐
+//! 只读调用。**子命令、参数名、结果键、字段名一律来自 kit 目录下的
+//! `adapter.json`**，本文件不含任何 RTIS 侧的字面量 —— 协议变更只改那份描述
+//! 文件，内核不用跟着改、也不用重新编译（F5 C-1）。
+//!
+//! 2026-12-03 之前这里是 `python3 -I rt.py`；载体换过两次，协议面一直由
+//! 描述文件承担。超时与失败语义按设计稿 §13.6 对齐
 //! eri_adapter.py 先例：单次超时默认 5s、失败（超时/非零退出/坏 JSON）单次
 //! 重试（每路最多 2 次尝试），两次失败即为「不可用」态，candidates 返回
 //! 空集（设计稿 §9.2 第 4 条空结果合法，理由经 [`RtisStatus::Unavailable`]
@@ -36,10 +39,129 @@ pub enum RtisStatus {
     Unavailable(String),
 }
 
-/// RTIS 只读源（kit 目录 + 超时；不持任何写路径）。
+/// kit 对内核暴露的只读协议（`<kit>/adapter.json` 的解析结果）。
+///
+/// 内核只按这份描述驱动子进程：加子命令、改参数名、换结果键都只动描述文件。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RtisProtocol {
+    /// 检索子命令 argv 模板（占位符 `{query}` / `{limit}`）。
+    pub search_argv: Vec<String>,
+    /// 检索输出里结果数组所在的键。
+    pub results_key: String,
+    /// 取单条子命令 argv 模板（占位符 `{id}`）。
+    pub get_argv: Vec<String>,
+    /// 结果行里主键字段名。
+    pub id_key: String,
+    /// 结果行里标题字段名。
+    pub title_key: String,
+    /// 结果行里摘要字段名。
+    pub summary_key: String,
+    /// 结果行里「已验证」字段名（通路字段，健康分输入）。
+    pub verified_key: String,
+    /// 引用口径：ref_id 前缀（如 `kb:`）。
+    pub ref_prefix: String,
+    /// 引用口径：uri 模板（占位符 `{id}`）。
+    pub uri_template: String,
+}
+
+/// 描述文件里出现内核读不懂的形状时的错误（区别于「kit 不可用」）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProtocolError(pub String);
+
+impl std::fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn need_str(obj: &Value, key: &str, where_: &str) -> Result<String, ProtocolError> {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| {
+            ProtocolError(format!(
+                "adapter.json 的 {where_}.{key} 必须是非空字符串（描述文件与内核版本不匹配？）"
+            ))
+        })
+}
+
+fn need_argv(obj: &Value, key: &str, where_: &str) -> Result<Vec<String>, ProtocolError> {
+    let arr = obj.get(key).and_then(Value::as_array).ok_or_else(|| {
+        ProtocolError(format!("adapter.json 的 {where_}.{key} 必须是字符串数组"))
+    })?;
+    let mut out = Vec::with_capacity(arr.len());
+    for v in arr {
+        let s = v.as_str().ok_or_else(|| {
+            ProtocolError(format!("adapter.json 的 {where_}.{key} 含非字符串元素"))
+        })?;
+        out.push(s.to_string());
+    }
+    if out.is_empty() {
+        return Err(ProtocolError(format!(
+            "adapter.json 的 {where_}.{key} 不能为空数组"
+        )));
+    }
+    Ok(out)
+}
+
+/// 解析 `adapter.json`。`schema_version` 不认识就拒绝（宁可不可用，也不要
+/// 按猜出来的协议跑）。
+pub fn parse_protocol(raw: &str) -> Result<RtisProtocol, ProtocolError> {
+    let doc: Value = serde_json::from_str(raw)
+        .map_err(|e| ProtocolError(format!("adapter.json 不是合法 JSON: {e}")))?;
+    let version = doc.get("schema_version").and_then(Value::as_i64).unwrap_or(-1);
+    if version != 1 {
+        return Err(ProtocolError(format!(
+            "adapter.json 的 schema_version={version}，本内核只认 1"
+        )));
+    }
+    let call = doc
+        .get("call")
+        .ok_or_else(|| ProtocolError("adapter.json 缺 call 对象".to_string()))?;
+    let search = call
+        .get("search")
+        .ok_or_else(|| ProtocolError("adapter.json 缺 call.search".to_string()))?;
+    let get = call
+        .get("get")
+        .ok_or_else(|| ProtocolError("adapter.json 缺 call.get".to_string()))?;
+    let item = doc
+        .get("item")
+        .ok_or_else(|| ProtocolError("adapter.json 缺 item 对象".to_string()))?;
+    Ok(RtisProtocol {
+        search_argv: need_argv(search, "argv", "call.search")?,
+        results_key: need_str(search, "results_key", "call.search")?,
+        get_argv: need_argv(get, "argv", "call.get")?,
+        id_key: need_str(item, "id_key", "item")?,
+        title_key: need_str(item, "title_key", "item")?,
+        summary_key: need_str(item, "summary_key", "item")?,
+        verified_key: need_str(item, "verified_key", "item")?,
+        ref_prefix: need_str(item, "ref_prefix", "item")?,
+        uri_template: need_str(item, "uri_template", "item")?,
+    })
+}
+
+/// 按模板填参：`{query}` / `{limit}` / `{id}`。
+fn fill(template: &[String], pairs: &[(&str, String)]) -> Vec<String> {
+    template
+        .iter()
+        .map(|part| {
+            let mut s = part.clone();
+            for (k, v) in pairs {
+                s = s.replace(&format!("{{{k}}}"), v);
+            }
+            s
+        })
+        .collect()
+}
+
+/// RTIS 只读源（kit 目录 + 协议 + 超时；不持任何写路径）。
 #[derive(Debug, Clone)]
 pub struct RtisSource {
     kit_dir: PathBuf,
+    /// 协议描述。`None` = kit 没给（或给了内核读不懂的版本），此时源以
+    /// Unavailable 状态出现，而不是猜一套默认子命令去试。
+    protocol: Option<RtisProtocol>,
+    protocol_error: Option<String>,
     timeout: Duration,
 }
 
@@ -75,11 +197,41 @@ pub fn resolve_rt_bin(kit_dir: &Path) -> Option<PathBuf> {
 
 impl RtisSource {
     /// 用 kit 目录构造（integrations/rtis；timeout 默认 5s）。
+    ///
+    /// 协议在构造时读一次 `<kit>/adapter.json`：读不到或读不懂就记下原因，
+    /// 源以 Unavailable 出现。这样「kit 版本不匹配」会变成一条可读的降级
+    /// 说明，而不是在某个子命令上莫名 exit 2。
     pub fn new(kit_dir: PathBuf) -> Self {
+        let (protocol, protocol_error) = match std::fs::read_to_string(kit_dir.join("adapter.json"))
+        {
+            Ok(raw) => match parse_protocol(&raw) {
+                Ok(p) => (Some(p), None),
+                Err(e) => (None, Some(e.to_string())),
+            },
+            Err(e) => (
+                None,
+                Some(format!(
+                    "kit 目录 {} 缺少 adapter.json: {e}",
+                    kit_dir.display()
+                )),
+            ),
+        };
         Self {
             kit_dir,
+            protocol,
+            protocol_error,
             timeout: RTIS_TIMEOUT,
         }
+    }
+
+    /// 当前生效的只读协议（构造时已解析；None = kit 未提供或版本不匹配）。
+    pub fn protocol(&self) -> Option<&RtisProtocol> {
+        self.protocol.as_ref()
+    }
+
+    /// 协议加载失败的原因（`protocol()` 为 None 时有值）。
+    pub fn protocol_error(&self) -> Option<&str> {
+        self.protocol_error.as_deref()
     }
 
     /// 覆盖默认超时（测试与慢环境用）。
@@ -105,29 +257,34 @@ impl RtisSource {
         if tokens.is_empty() {
             tokens.push(query.to_string());
         }
+        let Some(protocol) = self.protocol.as_ref() else {
+            return (
+                Vec::new(),
+                RtisStatus::Unavailable(
+                    self.protocol_error
+                        .clone()
+                        .unwrap_or_else(|| "kit 未提供 adapter.json".to_string()),
+                ),
+            );
+        };
         let cap = limit.max(1);
         let mut merged: Vec<Candidate> = Vec::new();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut last_unavailable: Option<String> = None;
         for token in &tokens {
-            let args = vec![
-                "poc".to_string(),
-                "search".to_string(),
-                "--q".to_string(),
-                token.clone(),
-                "--limit".to_string(),
-                cap.to_string(),
-                "--json".to_string(),
-            ];
+            let args = fill(
+                &protocol.search_argv,
+                &[("query", token.clone()), ("limit", cap.to_string())],
+            );
             match self.run_json(&args) {
                 Ok(value) => {
                     let results = value
-                        .get("results")
+                        .get(&protocol.results_key)
                         .and_then(Value::as_array)
                         .cloned()
                         .unwrap_or_default();
                     for row in &results {
-                        if let Some(candidate) = result_to_candidate(row) {
+                        if let Some(candidate) = result_to_candidate(row, protocol) {
                             if seen.insert(candidate.item_id.clone()) {
                                 merged.push(candidate);
                             }
@@ -148,15 +305,16 @@ impl RtisSource {
         (merged, RtisStatus::Ok)
     }
 
-    /// 取单条 POC 全文（L3 展开；poc get --id N --json）。
+    /// 取单条全文（L3 展开；子命令与参数名来自 kit 的 adapter.json）。
     pub fn get_poc(&self, poc_id: i64) -> Result<Value, ContextBrokerError> {
-        let args = vec![
-            "poc".to_string(),
-            "get".to_string(),
-            "--id".to_string(),
-            poc_id.to_string(),
-            "--json".to_string(),
-        ];
+        let protocol = self.protocol.as_ref().ok_or_else(|| ContextBrokerError::Source {
+            source: RTIS_SOURCE_ID.to_string(),
+            reason: self
+                .protocol_error
+                .clone()
+                .unwrap_or_else(|| "kit 未提供 adapter.json".to_string()),
+        })?;
+        let args = fill(&protocol.get_argv, &[("id", poc_id.to_string())]);
         self.run_json(&args)
     }
 
@@ -246,25 +404,30 @@ fn run_with_timeout(
     }
 }
 
-/// rt.py poc search 结果行到源级候选（引用口径按设计稿 §9.1 示例：
-/// source=rtis、ref_id=kb:<id>、uri=rtis://poc/<id>）。
-fn result_to_candidate(row: &Value) -> Option<Candidate> {
-    let poc_id = row.get("id").and_then(Value::as_i64)?;
+/// 检索结果行到源级候选。字段名全部来自协议描述（引用口径按设计稿 §9.1：
+/// source=rtis、ref_id=<ref_prefix><id>、uri 由模板展开）。
+fn result_to_candidate(row: &Value, protocol: &RtisProtocol) -> Option<Candidate> {
+    let poc_id = row.get(&protocol.id_key).and_then(Value::as_i64)?;
     let title = row
-        .get("title")
+        .get(&protocol.title_key)
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
     let summary = row
-        .get("description")
+        .get(&protocol.summary_key)
         .and_then(Value::as_str)
         .filter(|d| !d.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| title.clone());
-    let verified = row.get("verified").and_then(Value::as_i64).unwrap_or(0);
+    let verified = row
+        .get(&protocol.verified_key)
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let _ = verified; // 通路字段：健康分输入随 P4-4 打分接线
+    let ref_id = format!("{}{poc_id}", protocol.ref_prefix);
+    let uri = protocol.uri_template.replace("{id}", &poc_id.to_string());
     Some(Candidate {
-        item_id: format!("kb:{poc_id}"),
+        item_id: ref_id.clone(),
         kind: ContextItemKind::Knowledge,
         layer: ContextLayer::L2,
         title,
@@ -274,10 +437,10 @@ fn result_to_candidate(row: &Value) -> Option<Candidate> {
         quality_grade: None,
         reference: ContentRef {
             source: RTIS_SOURCE_ID.to_string(),
-            ref_id: format!("kb:{poc_id}"),
+            ref_id,
             ref_version: None,
             content_hash: None,
-            uri: Some(format!("rtis://poc/{poc_id}")),
+            uri: Some(uri),
         },
         est_tokens: crate::est_tokens(&summary),
     })
@@ -307,22 +470,32 @@ impl ContextSource for RtisSource {
                 reason: format!("ref source {:?} is not rtis", r.source),
             });
         }
+        let prefix = self
+            .protocol
+            .as_ref()
+            .map(|p| p.ref_prefix.as_str())
+            .unwrap_or("kb:");
         let poc_id = r
             .ref_id
-            .strip_prefix("kb:")
+            .strip_prefix(prefix)
             .and_then(|id| id.parse::<i64>().ok())
             .ok_or_else(|| ContextBrokerError::Source {
                 source: RTIS_SOURCE_ID.to_string(),
-                reason: format!("ref_id {:?} is not kb:<id>", r.ref_id),
+                reason: format!("ref_id {:?} is not {prefix}<id>", r.ref_id),
             })?;
         let value = self.get_poc(poc_id)?;
         let body = serde_json::to_string(&value).map_err(|e| ContextBrokerError::Source {
             source: RTIS_SOURCE_ID.to_string(),
-            reason: format!("serialize poc get payload: {e}"),
+            reason: format!("serialize kit get payload: {e}"),
         })?;
+        let uri = self
+            .protocol
+            .as_ref()
+            .map(|p| p.uri_template.replace("{id}", &poc_id.to_string()))
+            .unwrap_or_else(|| format!("rtis://poc/{poc_id}"));
         Ok(Content {
             reference: ContentRef {
-                uri: Some(format!("rtis://poc/{poc_id}")),
+                uri: Some(uri),
                 ..r.clone()
             },
             est_tokens: crate::est_tokens(&body),

@@ -9,11 +9,13 @@
       "patterns": [
         "\"poc\"",
         "poc search",
-        "poc get"
+        "poc get",
+        "--q\"",
+        "results_key\": \"results\""
       ],
       "owner": "architect",
-      "disposition": "S3 完成后消除：协议抽象为 ExternalKnowledgeSource 契约，'poc search/get' 收敛为契约方法",
-      "note": "载体已是 Rust rt（2026-12-03 换载体），只差协议字面量。"
+      "disposition": "S3 已消除（2026-12-05）：子命令/参数名/结果键/字段名/引用口径全部移入 integrations/rtis/adapter.json（kit 自有），core 侧只按描述驱动子进程；缺描述或版本不认识即 Unavailable 降级",
+      "note": "C-1 的实质是「core 认识 RTIS 的命令行协议」。S3 后协议全文落在 kit 的 adapter.json，core 只做模板填参 + 字段映射。patterns 保留为防复发闸：一旦有人把 RTIS 子命令字面量写回内核即变红。"
     },
     {
       "rule": "DC-C2",

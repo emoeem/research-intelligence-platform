@@ -66,12 +66,36 @@ case "$mode" in
 esac
 "#;
 
+/// 假 kit 的协议描述：与真 `integrations/rtis/adapter.json` 同形状。
+/// 内核按它驱动子进程，因此「子命令字面量」现在只活在这个文件里。
+const FAKE_ADAPTER: &str = r#"{
+  "schema_version": 1,
+  "source_id": "rtis",
+  "kind": "cli_json",
+  "call": {
+    "search": {
+      "argv": ["poc", "search", "--q", "{query}", "--limit", "{limit}", "--json"],
+      "results_key": "results"
+    },
+    "get": { "argv": ["poc", "get", "--id", "{id}", "--json"] }
+  },
+  "item": {
+    "id_key": "id",
+    "title_key": "title",
+    "summary_key": "description",
+    "verified_key": "verified",
+    "ref_prefix": "kb:",
+    "uri_template": "rtis://poc/{id}"
+  }
+}"#;
+
 fn make_fake_kit(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rip-p43-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create fake kit dir");
     let bin = dir.join("rt");
     std::fs::write(&bin, FAKE_RT).expect("write fake rt");
+    std::fs::write(dir.join("adapter.json"), FAKE_ADAPTER).expect("write fake adapter.json");
     // 假载具必须可执行，否则 spawn 报 PermissionDenied（不是「不可用」语义）
     #[cfg(unix)]
     {
@@ -79,6 +103,62 @@ fn make_fake_kit(tag: &str) -> PathBuf {
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod fake rt");
     }
     dir
+}
+
+/// kit 没给协议描述时，源必须以 Unavailable 出现并说清原因 ——
+/// 而不是猜一套默认子命令去试（F5 C-1：协议归 domain 所有）。
+#[test]
+fn missing_adapter_descriptor_degrades_to_unavailable() {
+    let kit = make_fake_kit("noadapter");
+    std::fs::remove_file(kit.join("adapter.json")).expect("remove adapter");
+    let source = RtisSource::new(kit.clone());
+    assert!(source.protocol().is_none());
+    let (candidates, status) = source.search_with_status("kingdee", 5);
+    assert!(candidates.is_empty());
+    match status {
+        RtisStatus::Unavailable(reason) => {
+            assert!(reason.contains("adapter.json"), "reason: {reason}");
+        }
+        RtisStatus::Ok => panic!("缺协议描述时必须降级，不能假装检索成功"),
+    }
+    // load 同样要拒绝，而不是拿 kb: 前缀去猜。
+    let err = source
+        .load(&ContentRef {
+            source: "rtis".to_string(),
+            ref_id: "kb:42".to_string(),
+            ref_version: None,
+            content_hash: None,
+            uri: None,
+        })
+        .expect_err("缺协议时 load 必须报错");
+    match err {
+        ContextBrokerError::Source { source, reason } => {
+            assert_eq!(source, "rtis");
+            assert!(reason.contains("adapter.json"), "reason: {reason}");
+        }
+        other => panic!("缺协议时 load 应是 Source 错误，实际 {other:?}"),
+    }
+}
+
+/// 描述文件版本内核不认识时同样降级（不按猜出来的协议跑）。
+#[test]
+fn unknown_adapter_schema_version_degrades_to_unavailable() {
+    let kit = make_fake_kit("badversion");
+    std::fs::write(
+        kit.join("adapter.json"),
+        FAKE_ADAPTER.replace("\"schema_version\": 1", "\"schema_version\": 99"),
+    )
+    .expect("rewrite adapter");
+    let source = RtisSource::new(kit);
+    assert!(source.protocol().is_none());
+    let (candidates, status) = source.search_with_status("kingdee", 5);
+    assert!(candidates.is_empty());
+    match status {
+        RtisStatus::Unavailable(reason) => {
+            assert!(reason.contains("schema_version"), "reason: {reason}");
+        }
+        RtisStatus::Ok => panic!("版本不认识时必须降级"),
+    }
 }
 
 #[test]
