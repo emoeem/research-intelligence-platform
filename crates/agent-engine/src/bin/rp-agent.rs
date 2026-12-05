@@ -313,21 +313,23 @@ fn build_broker_link(flags: &Flags, pool: &Pool) -> BrokerLink {
             knowledge_db.display()
         );
     }
-    // RTIS 通过只读 Adapter（`rt` 二进制，2026-12-03 起由 Python 移植）查询
-    // integrations/rtis/knowledge.db；不把 15k ingest archive 伪装成
-    // SearchIndex 文档，也不执行 POC 内容。
-    let rtis_dir = std::env::var_os("RIP_RTIS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("integrations/rtis"));
-    // 二进制可能不在 kit 目录里（部署机放 kit/rt，开发机在 target/），
-    // 所以用同一个解析器判断「能不能用」，别只看 kit 目录。
-    if resolve_rt_bin(&rtis_dir).is_some() {
-        sources.push(Box::new(RtisSource::new(rtis_dir)));
-    } else {
-        eprintln!(
-            "[rp-agent] RTIS read-only source not mounted: {}",
-            rtis_dir.display()
-        );
+    // RTIS 只读 Adapter（`rt` 二进制）：kit 在哪是部署事实，由 RIP_RTIS_DIR
+    // 给出，**没有默认路径**（F5 C-4）。没设 = domain 未安装 = 源不激活，
+    // 而不是拿一个猜的目录去试。
+    match context_broker::sources::rtis::kit_dir_from_env() {
+        Some(rtis_dir) => {
+            // 二进制可能不在 kit 目录里（部署机 kit/rt，开发机 target/），
+            // 所以用同一个解析器判断「能不能用」，别只看 kit 目录。
+            if resolve_rt_bin(&rtis_dir).is_some() {
+                sources.push(Box::new(RtisSource::new(rtis_dir)));
+            } else {
+                eprintln!(
+                    "[rp-agent] RIP_RTIS_DIR={} 但没有可执行的 rt，RTIS 源未挂载",
+                    rtis_dir.display()
+                );
+            }
+        }
+        None => eprintln!("[rp-agent] RIP_RTIS_DIR 未设置：RTIS 只读源不激活（domain 未安装）"),
     }
     let broker = Broker::new(
         sources,

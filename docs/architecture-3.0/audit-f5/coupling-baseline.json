@@ -50,11 +50,12 @@
       "coupling": "C-4",
       "location": "crates/agent-engine/src/bin/rp-agent.rs",
       "patterns": [
-        "PathBuf::from\\(\"integrations/rtis\"\\)"
+        "PathBuf::from\\(\"integrations/rtis\"\\)",
+        "unwrap_or_else\\(\\|\\| PathBuf::from\\(\"integrations"
       ],
       "owner": "architect",
-      "disposition": "S5 完成后消除：装配点改读环境变量，缺省不激活",
-      "note": "RIP_RTIS_DIR 缺省 integrations/rtis。"
+      "disposition": "S5 已消除（2026-12-05）：`kit_dir_from_env()` 只认 RIP_RTIS_DIR，无默认路径；未设即不激活（domain 未安装）。rp-agent / rp-context 两个装配点同步改。patterns 保留为防复发闸：写回硬编码默认目录即变红",
+      "note": "C-4 的实质是 core 替部署方决定了 kit 装在哪。S5 后装配点只问环境，缺省语义从「猜一个目录去试」变成「明确不激活」。"
     },
     {
       "rule": "DC-C5",

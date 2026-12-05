@@ -216,18 +216,20 @@ fn build_broker(flags: &Flags) -> Broker {
             flags.knowledge_db.display()
         );
     }
-    let rtis_dir = std::env::var_os("RIP_RTIS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("integrations/rtis"));
-    // 二进制可能不在 kit 目录里（部署机放 kit/rt，开发机在 target/），
-    // 所以用同一个解析器判断「能不能用」，别只看 kit 目录。
-    if context_broker::sources::rtis::resolve_rt_bin(&rtis_dir).is_some() {
-        sources.push(Box::new(RtisSource::new(rtis_dir)));
-    } else {
-        eprintln!(
-            "[rp-context] RTIS read-only source not mounted: {}",
-            rtis_dir.display()
-        );
+    // kit 在哪由 RIP_RTIS_DIR 给出，无默认路径（F5 C-4）：未设即不激活。
+    match context_broker::sources::rtis::kit_dir_from_env() {
+        Some(rtis_dir) => {
+            // 二进制可能不在 kit 目录里（部署机 kit/rt，开发机 target/）。
+            if context_broker::sources::rtis::resolve_rt_bin(&rtis_dir).is_some() {
+                sources.push(Box::new(RtisSource::new(rtis_dir)));
+            } else {
+                eprintln!(
+                    "[rp-context] RIP_RTIS_DIR={} 但没有可执行的 rt，RTIS 源未挂载",
+                    rtis_dir.display()
+                );
+            }
+        }
+        None => eprintln!("[rp-context] RIP_RTIS_DIR 未设置：RTIS 只读源不激活"),
     }
     Broker::new(
         sources,

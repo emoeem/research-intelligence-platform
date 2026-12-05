@@ -165,6 +165,18 @@ pub struct RtisSource {
     timeout: Duration,
 }
 
+/// 从环境解析 kit 目录（**没有默认值**）。
+///
+/// 装配点在 core 里，但 kit 装在哪里是部署事实，不是内核常量。写死
+/// `integrations/rtis` 会让「没装 domain 的机器」看起来像装了（于是每条
+/// 检索都走一遍失败路径），也会让「装在别处」的机器静默不可用（F5 C-4）。
+/// 所以这里只认 `RIP_RTIS_DIR`，缺省 = 未安装 = 不激活。
+pub fn kit_dir_from_env() -> Option<PathBuf> {
+    std::env::var_os("RIP_RTIS_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+}
+
 /// 解析 `rt` 二进制：`RTIS_RT_BIN` → `kit_dir/rt`（就地部署与假 kit 测试）
 /// → 上溯 `target/{release,debug}/rt`。
 ///
