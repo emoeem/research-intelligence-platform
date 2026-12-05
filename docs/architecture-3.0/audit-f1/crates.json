@@ -1,0 +1,312 @@
+[
+ {
+  "name": "wsw-runtime",
+  "src_files": 20,
+  "src_lines": 18072,
+  "internal_deps": [
+   "database",
+   "tool-engine",
+   "tool-registry",
+   "verification-engine",
+   "wsw-message"
+  ]
+ },
+ {
+  "name": "intel-db",
+  "src_files": 29,
+  "src_lines": 17015,
+  "internal_deps": [
+   "database",
+   "document-router",
+   "domain",
+   "report-engine",
+   "research-engine",
+   "runtime-gateway",
+   "tool-engine",
+   "tool-registry",
+   "verification-engine"
+  ]
+ },
+ {
+  "name": "tool-engine",
+  "src_files": 21,
+  "src_lines": 15785,
+  "internal_deps": [
+   "database",
+   "domain",
+   "runtime-gateway",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "plugin-runtime",
+  "src_files": 19,
+  "src_lines": 11800,
+  "internal_deps": [
+   "audit-engine",
+   "context-broker",
+   "database",
+   "domain",
+   "plugin-registry",
+   "quality-engine",
+   "resource-engine",
+   "search-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "agent-engine",
+  "src_files": 17,
+  "src_lines": 10385,
+  "internal_deps": [
+   "audit-engine",
+   "context-broker",
+   "database",
+   "domain",
+   "resource-engine",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "rtis-kit",
+  "src_files": 14,
+  "src_lines": 10005,
+  "internal_deps": [
+   "rtis-search"
+  ]
+ },
+ {
+  "name": "workflow-engine",
+  "src_files": 17,
+  "src_lines": 9706,
+  "internal_deps": [
+   "agent-engine",
+   "audit-engine",
+   "context-broker",
+   "database",
+   "domain",
+   "resource-engine",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "verification-engine",
+  "src_files": 13,
+  "src_lines": 7562,
+  "internal_deps": [
+   "database",
+   "domain",
+   "report-engine",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "domain",
+  "src_files": 16,
+  "src_lines": 7267,
+  "internal_deps": []
+ },
+ {
+  "name": "context-broker",
+  "src_files": 20,
+  "src_lines": 7068,
+  "internal_deps": [
+   "audit-engine",
+   "database",
+   "domain",
+   "resource-engine",
+   "search-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "mcp-server",
+  "src_files": 7,
+  "src_lines": 5267,
+  "internal_deps": [
+   "agent-engine",
+   "database",
+   "document-router",
+   "domain",
+   "runtime-gateway",
+   "tool-engine",
+   "tool-registry",
+   "workflow-engine"
+  ]
+ },
+ {
+  "name": "wsw-message",
+  "src_files": 11,
+  "src_lines": 4685,
+  "internal_deps": [
+   "database",
+   "domain",
+   "tool-engine"
+  ]
+ },
+ {
+  "name": "plugin-registry",
+  "src_files": 13,
+  "src_lines": 4471,
+  "internal_deps": [
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "search-engine",
+  "src_files": 8,
+  "src_lines": 4211,
+  "internal_deps": [
+   "database",
+   "domain",
+   "resource-engine"
+  ]
+ },
+ {
+  "name": "document-router",
+  "src_files": 6,
+  "src_lines": 3574,
+  "internal_deps": [
+   "database",
+   "domain",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "report-engine",
+  "src_files": 15,
+  "src_lines": 3571,
+  "internal_deps": [
+   "domain",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "tool-registry",
+  "src_files": 10,
+  "src_lines": 3556,
+  "internal_deps": [
+   "database",
+   "domain"
+  ]
+ },
+ {
+  "name": "rtis-search",
+  "src_files": 8,
+  "src_lines": 3356,
+  "internal_deps": []
+ },
+ {
+  "name": "research-engine",
+  "src_files": 12,
+  "src_lines": 2961,
+  "internal_deps": [
+   "domain"
+  ]
+ },
+ {
+  "name": "database",
+  "src_files": 7,
+  "src_lines": 2924,
+  "internal_deps": []
+ },
+ {
+  "name": "plugin-orchestrator",
+  "src_files": 3,
+  "src_lines": 1721,
+  "internal_deps": [
+   "audit-engine",
+   "database",
+   "domain",
+   "intel-db",
+   "plugin-registry",
+   "plugin-runtime",
+   "resource-engine",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "quality-engine",
+  "src_files": 7,
+  "src_lines": 1657,
+  "internal_deps": [
+   "database",
+   "domain"
+  ]
+ },
+ {
+  "name": "resource-engine",
+  "src_files": 8,
+  "src_lines": 1422,
+  "internal_deps": [
+   "database",
+   "domain",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "unified-search",
+  "src_files": 2,
+  "src_lines": 1062,
+  "internal_deps": [
+   "database",
+   "domain",
+   "intel-db",
+   "search-engine"
+  ]
+ },
+ {
+  "name": "runtime-gateway",
+  "src_files": 3,
+  "src_lines": 789,
+  "internal_deps": [
+   "database",
+   "domain",
+   "tool-engine",
+   "tool-registry"
+  ]
+ },
+ {
+  "name": "audit-engine",
+  "src_files": 1,
+  "src_lines": 348,
+  "internal_deps": [
+   "database",
+   "domain"
+  ]
+ },
+ {
+  "name": "wsw-poc",
+  "src_files": 1,
+  "src_lines": 255,
+  "internal_deps": []
+ },
+ {
+  "name": "rp-eri-parity",
+  "src_files": 1,
+  "src_lines": 218,
+  "internal_deps": [
+   "audit-engine",
+   "database",
+   "domain",
+   "quality-engine",
+   "resource-engine",
+   "search-engine"
+  ]
+ },
+ {
+  "name": "rp-mcp-parity",
+  "src_files": 1,
+  "src_lines": 9,
+  "internal_deps": [
+   "database",
+   "mcp-server",
+   "tool-registry"
+  ]
+ }
+]

@@ -74,3 +74,10 @@ web/playwright-report/
 
 # agent worktrees（内嵌 git 仓库，不入主仓）
 .agents/
+
+# 并行 worktree 的独立 target 目录（16G 级编译缓存，各卡隔离用，可重建）
+target-wt/
+
+# 工具实跑留痕（runs/<工具>/... 每次 dispatch 的 in/out/tmp 与产物；
+# 属运行时旁路留存，可再生，不入库）
+/runs/

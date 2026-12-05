@@ -1,0 +1,26 @@
+OK   workspace members (by Cargo.toml): 29
+OK   sqlite migrations: 34
+OK   pg migrations: 25
+OK   leaf routes (excl Layout): 37
+OK   manifest files (json+yaml): 72
+OK   manifest unique ids: 51
+OK   rs src file count: 310
+OK   rs src total lines: 160722
+OK   rs all file count (incl integration tests): 448
+OK   db.tool_run: 7
+OK   db.tool: 22
+OK   db.knowledge: 46
+OK   db.evidence: 700
+OK   db.research_task: 42
+OK   db.agent_run: 0
+OK   db.workflow_run: 0
+OK   db.artifact: 0
+OK   db.skill: 125
+OK   db.entity_alias: 1273
+OK   reconcile unregistered (independent): 49
+OK   API_METRICS is module-level dict literal: True
+OK   record_api_metric has no INSERT: True
+OK   V-01 upper-layer deps count: 7
+OK   real cycles (independent DFS): 0
+
+=== ALL 24 CHECKS PASSED ===

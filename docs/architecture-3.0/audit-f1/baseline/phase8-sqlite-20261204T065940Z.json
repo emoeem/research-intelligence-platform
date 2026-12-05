@@ -1,0 +1,78 @@
+{
+  "schema_version": "rip3-phase8-sqlite-compare-v1",
+  "started_at": "2026-12-04T06:59:40.193493+00:00",
+  "environment": {
+    "python": "3.14.10",
+    "sqlite_version": "3.54.1",
+    "docs_target": 1000,
+    "chunks_per_doc": 10,
+    "workers": 4,
+    "queries": 20
+  },
+  "tiers": [
+    {
+      "documents_total": 1000,
+      "chunks_total": 10000,
+      "documents_added": 1000,
+      "chunks_added": 10000,
+      "document_import_seconds": 0.001,
+      "chunk_import_seconds": 0.009,
+      "documents_per_second": 1000000.0,
+      "chunks_per_second": 1111111.1
+    }
+  ],
+  "operations": {
+    "index_build_seconds": 0.008,
+    "retrieval": {
+      "samples": 20,
+      "p50_ms": 0.125,
+      "p95_ms": 0.192,
+      "max_ms": 0.219,
+      "mean_ms": 0.145
+    },
+    "concurrency": {
+      "workers": 4,
+      "queries": 20,
+      "elapsed_seconds": 0.004,
+      "throughput_queries_per_second": 4841.0,
+      "p50_ms": 0.374,
+      "p95_ms": 0.964
+    },
+    "concurrent_writes": {
+      "workers": 8,
+      "rows": 4000,
+      "elapsed_seconds": 0.025,
+      "rows_per_second": 160000.0,
+      "sqlite_wal_single_writer": true
+    },
+    "migration_probe_seconds": 0.0,
+    "index_rebuild_seconds": 0.009,
+    "storage": {
+      "database_bytes": 2412544,
+      "page_count": 589,
+      "page_size": 4096,
+      "allocated_bytes": 2412544,
+      "freelist_pages": 0,
+      "wal_bytes": 0
+    },
+    "memory": {
+      "process_max_rss_bytes": 25714688,
+      "cache_size_pages": -2000,
+      "note": "process peak RSS includes Python harness and SQLite; not an isolated SQLite engine measurement"
+    },
+    "counts": {
+      "documents": 1000,
+      "chunks": 10000,
+      "ops_events": 4000
+    },
+    "backup_restore": {
+      "backup_seconds": 0.002,
+      "restore_seconds": 0.004,
+      "restored_documents": 1000,
+      "restored_chunks": 10000,
+      "verified": true,
+      "backup_bytes": 2412544
+    }
+  },
+  "finished_at": "2026-12-04T06:59:40.268798+00:00"
+}
