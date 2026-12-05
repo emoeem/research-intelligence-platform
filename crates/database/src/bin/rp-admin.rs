@@ -909,11 +909,45 @@ fn valid_key_hash(value: &str) -> bool {
 }
 
 /// repo 根锚（rp-verify 同款：RP_REPO_ROOT 优先，缺省 CARGO_MANIFEST_DIR 编译期锚）。
+///
+/// **为什么要有第三级兜底**：`env!("CARGO_MANIFEST_DIR")` 是**编译期**常量，
+/// 编译时仓库叫什么、放在哪，就被烧进二进制。仓库改名（2026-12-05
+/// research-platform → rip-core）后，CI 从缓存里恢复的旧二进制仍指向旧路径，
+/// 报 `migrate .../research-intelligence-platform/.../migrations: No such file`。
+/// 缓存 key 只看 Cargo.lock，看不见仓库名变了。
+///
+/// 所以这里补一级「按当前工作目录往上找 migrations/」：找不到编译期锚就用它。
+/// 这不是为 CI 打的补丁 —— 任何「二进制被搬到别处」「仓库被改名/移动」的场景
+/// 都会遇到同一问题，与其每次改缓存 key，不如让路径解析在运行时自愈。
 fn repo_root() -> PathBuf {
     if let Ok(root) = std::env::var("RP_REPO_ROOT") {
         return PathBuf::from(root);
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if compiled.join("migrations").is_dir() {
+        return compiled;
+    }
+    // 编译期锚失效：从 cwd 与可执行文件所在目录各向上找 8 层，认「有 migrations/」的目录。
+    let mut seeds: Vec<PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        seeds.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            seeds.push(dir.to_path_buf());
+        }
+    }
+    for seed in seeds {
+        let mut dir = Some(seed.as_path());
+        for _ in 0..8 {
+            let Some(d) = dir else { break };
+            if d.join("migrations").is_dir() {
+                return d.to_path_buf();
+            }
+            dir = d.parent();
+        }
+    }
+    compiled
 }
 
 fn migrations_dir() -> PathBuf {
