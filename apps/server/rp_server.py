@@ -183,8 +183,14 @@ KC_BIN = _repo_path((os.environ.get("RP_KC_BIN") or "target/debug/rp-kc").strip(
 REVIEW_QUEUE_DIR = _repo_path("docs/knowledge-governance")
 CURATED_SEARCH_CATALOG_DB = _repo_path(os.environ.get("RP_SEARCH_CATALOG_DB") or
                                        "migrations/sources-snapshot/catalog.db")
-CURATED_SEARCH_RTIS_DB = _repo_path(os.environ.get("RP_SEARCH_RTIS_DB") or
-                                    "integrations/rtis/knowledge.db")
+# S2（F5 C-3）：内核不再直读 RTIS 库。索引构建吃的是 domain 侧
+# `rt poc export-index` 产出的中性 JSON（schema_version=1）。
+# 这里不再有 RTIS_DB 常量：本进程也不该知道 domain 库在哪。
+RT_BIN = _repo_path((os.environ.get("RP_RT_BIN") or "target/debug/rt").strip())
+CURATED_SEARCH_RTIS_EXPORT = _repo_path(
+    os.environ.get("RP_SEARCH_RTIS_EXPORT") or
+    "rip-data/derived/rtis-neutral-index.json")
+CURATED_SEARCH_EXPORT_TIMEOUT_S = 120
 CURATED_SEARCH_OVERLAY = _repo_path(os.environ.get("RP_SEARCH_CURATION_OVERLAY") or
                                     "integrations/rtis/curation/k_meta_overlay.json")
 CURATED_SEARCH_LOCK = threading.Lock()
@@ -1644,16 +1650,51 @@ def handle_overview(conn: sqlite3.Connection, params: dict) -> dict:
     return result
 
 
+def _refresh_rtis_export() -> None:
+    """让 domain 侧重新导出中性索引，供内核构建 FTS 使用。
+
+    S2 之后内核不打开 RTIS 库，因此「RTIS 有新数据」这件事只能由 domain 自己说。
+    导出是幂等全量覆盖（原子 rename），失败即 fail-closed：宁可 503 也不要拿
+    过期投影建索引。
+    """
+    if not os.path.isfile(RT_BIN) or not os.access(RT_BIN, os.X_OK):
+        raise ApiError(503, "poc_search_binary_unavailable",
+                       f"rt 不可执行（需要 rt poc export-index）：{RT_BIN}")
+    os.makedirs(os.path.dirname(CURATED_SEARCH_RTIS_EXPORT) or ".", exist_ok=True)
+    try:
+        proc = subprocess.run(
+            [RT_BIN, "poc", "export-index", "--out", CURATED_SEARCH_RTIS_EXPORT],
+            capture_output=True, text=True,
+            timeout=CURATED_SEARCH_EXPORT_TIMEOUT_S, cwd=REPO_ROOT)
+    except subprocess.TimeoutExpired as exc:
+        raise ApiError(504, "poc_search_index_timeout",
+                       f"中性索引导出超时（{CURATED_SEARCH_EXPORT_TIMEOUT_S}s）") from exc
+    except OSError as exc:
+        raise ApiError(502, "poc_search_index_spawn_failed", str(exc)) from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "unknown export error").strip()[-1200:]
+        raise ApiError(502, "poc_search_index_build_failed",
+                       f"中性索引导出失败：{detail}")
+
+
 def _ensure_curated_search_index() -> None:
     """Build/rebuild the disposable FTS index when any read-only source is newer."""
     sources = [DB_PATH, PLUGIN_DB_PATH, CURATED_SEARCH_CATALOG_DB,
-               CURATED_SEARCH_RTIS_DB, CURATED_SEARCH_OVERLAY]
+               CURATED_SEARCH_OVERLAY]
     missing = [path for path in sources if not os.path.isfile(path)]
     if missing:
         raise ApiError(503, "poc_search_sources_unavailable",
                        "POC 搜索源不可用：" + ", ".join(missing))
     try:
         newest_source = max(os.path.getmtime(path) for path in sources)
+    except OSError as exc:
+        raise ApiError(503, "poc_search_sources_unavailable", str(exc)) from exc
+    # 中性导出每次按需刷新：它是 domain 侧对自身库的投影，本进程不读那个库，
+    # 也就无法用 mtime 判断「domain 是否有新数据」。导出本身很便宜（一次全表
+    # 元数据 SELECT），放在构建前跑一遍，比判断新鲜度更可靠。
+    _refresh_rtis_export()
+    try:
+        newest_source = max(newest_source, os.path.getmtime(CURATED_SEARCH_RTIS_EXPORT))
     except OSError as exc:
         raise ApiError(503, "poc_search_sources_unavailable", str(exc)) from exc
 
@@ -1683,7 +1724,7 @@ def _ensure_curated_search_index() -> None:
         command = [CURATED_SEARCH_BIN, "build", "--platform-db", DB_PATH,
                    "--plugin-db", PLUGIN_DB_PATH,
                    "--catalog-db", CURATED_SEARCH_CATALOG_DB,
-                   "--rtis-db", CURATED_SEARCH_RTIS_DB,
+                   "--rtis-export", CURATED_SEARCH_RTIS_EXPORT,
                    "--curation-overlay", CURATED_SEARCH_OVERLAY,
                    "--index-db", CURATED_SEARCH_INDEX_DB, "--rebuild"]
         try:

@@ -2,7 +2,7 @@
 //!
 //! 用法：
 //! ```text
-//! rp-search-index build  --platform-db PATH --catalog-db PATH --index-db PATH [--rtis-db PATH --curation-overlay PATH] [--rebuild]
+//! rp-search-index build  --platform-db PATH --catalog-db PATH --index-db PATH [--rtis-export PATH --curation-overlay PATH] [--rebuild]
 //! rp-search-index query  --index-db PATH --keywords k1,k2 [--limit N] [--offset N]
 //!                        [--grade G] [--license-status S] [--maintenance-status S]
 //!                        [--resource-type T] [--nuclei-severity S] [--nuclei-protocol P]
@@ -31,14 +31,14 @@ struct Args {
     platform_db: Option<PathBuf>,
     plugin_db: Option<PathBuf>,
     catalog_db: Option<PathBuf>,
-    rtis_db: Option<PathBuf>,
+    rtis_export: Option<PathBuf>,
     curation_overlay: Option<PathBuf>,
     index_db: PathBuf,
     filters: SearchFilters,
 }
 
 fn usage() -> &'static str {
-    "usage: rp-search-index build --platform-db P [--plugin-db P] --catalog-db C --index-db I [--rtis-db R --curation-overlay O] [--rebuild]
+    "usage: rp-search-index build --platform-db P [--plugin-db P] --catalog-db C --index-db I [--rtis-export E --curation-overlay O] [--rebuild]
         rp-search-index query --index-db I --keywords k1,k2 [--limit N] [--offset N]
                               [--grade A] [--license-status S] [--maintenance-status S]
                               [--resource-type T] [--nuclei-severity S]
@@ -50,9 +50,10 @@ fn usage() -> &'static str {
                               [--canonical-key KEY] [--vulnerability-id CVE]
                               [--include-candidates]
 
-build  从 platform/catalog 构建基础索引；可选 --plugin-db 装载独立插件知识库；可选 --rtis-db + --curation-overlay
-       将 Overlay 明确审核的自有 POC 元数据加入同一 FTS5 索引。RTIS 只读；
-       不读取 POC 正文、description、usage 或 verified_note。--rebuild 重建派生索引
+build  从 platform/catalog 构建基础索引；可选 --plugin-db 装载独立插件知识库；可选 --rtis-export + --curation-overlay
+       将 Overlay 明确审核的自有 POC 元数据加入同一 FTS5 索引。--rtis-export 是
+       domain 侧 `rt poc export-index` 产出的中性 JSON（schema_version=1）；
+       本进程不打开 RTIS 库、不知道 poc/k_meta 表结构。--rebuild 重建派生索引
 query  对已构建索引库执行混合检索（默认仅 ACTIVE；--include-candidates 显式纳入 CANDIDATE/DISCOVERED）
 
 exit: ok=0, 运行失败=2（error + usage 到 stderr）
@@ -79,7 +80,7 @@ fn parse_args() -> Result<Args, String> {
     let mut platform_db = None;
     let mut plugin_db = None;
     let mut catalog_db = None;
-    let mut rtis_db = None;
+    let mut rtis_export = None;
     let mut curation_overlay = None;
     let mut index_db: Option<PathBuf> = None;
     let mut keywords: Vec<String> = Vec::new();
@@ -106,7 +107,9 @@ fn parse_args() -> Result<Args, String> {
             "--catalog-db" => {
                 catalog_db = Some(PathBuf::from(need_value(&argv, &mut i, "--catalog-db")?))
             }
-            "--rtis-db" => rtis_db = Some(PathBuf::from(need_value(&argv, &mut i, "--rtis-db")?)),
+            "--rtis-export" => {
+                rtis_export = Some(PathBuf::from(need_value(&argv, &mut i, "--rtis-export")?))
+            }
             "--curation-overlay" => {
                 curation_overlay = Some(PathBuf::from(need_value(
                     &argv,
@@ -203,9 +206,9 @@ fn parse_args() -> Result<Args, String> {
             if platform_db.is_none() || catalog_db.is_none() {
                 return Err("build requires --platform-db and --catalog-db".to_string());
             }
-            if rtis_db.is_some() != curation_overlay.is_some() {
+            if rtis_export.is_some() != curation_overlay.is_some() {
                 return Err(
-                    "--rtis-db and --curation-overlay must be supplied together".to_string()
+                    "--rtis-export and --curation-overlay must be supplied together".to_string()
                 );
             }
             Mode::Build { rebuild }
@@ -221,7 +224,7 @@ fn parse_args() -> Result<Args, String> {
         platform_db,
         plugin_db,
         catalog_db,
-        rtis_db,
+        rtis_export,
         curation_overlay,
         index_db,
         filters,
@@ -263,15 +266,14 @@ fn run(args: Args) -> Result<(), String> {
             let index = Pool::open(PoolConfig::writable_file(&args.index_db))
                 .map_err(|e| format!("open index db: {e}"))?;
             let report: BuildReport =
-                match (plugin.as_ref(), &args.rtis_db, &args.curation_overlay) {
-                    (Some(plugin), Some(rtis_path), Some(overlay_path)) => {
-                        let rtis = open_ro(rtis_path, "RTIS db")?;
+                match (plugin.as_ref(), &args.rtis_export, &args.curation_overlay) {
+                    (Some(plugin), Some(export_path), Some(overlay_path)) => {
                         if rebuild {
                             SearchIndex::rebuild_with_rtis_curation_and_plugin_db(
                                 &platform,
                                 plugin,
                                 &catalog,
-                                &rtis,
+                                export_path,
                                 overlay_path,
                                 &index,
                             )
@@ -280,7 +282,7 @@ fn run(args: Args) -> Result<(), String> {
                                 &platform,
                                 plugin,
                                 &catalog,
-                                &rtis,
+                                export_path,
                                 overlay_path,
                                 &index,
                             )
@@ -292,13 +294,12 @@ fn run(args: Args) -> Result<(), String> {
                     (Some(plugin), None, None) => {
                         SearchIndex::build_with_plugin_db(&platform, plugin, &catalog, &index)
                     }
-                    (None, Some(rtis_path), Some(overlay_path)) => {
-                        let rtis = open_ro(rtis_path, "RTIS db")?;
+                    (None, Some(export_path), Some(overlay_path)) => {
                         if rebuild {
                             SearchIndex::rebuild_with_rtis_curation(
                                 &platform,
                                 &catalog,
-                                &rtis,
+                                export_path,
                                 overlay_path,
                                 &index,
                             )
@@ -306,7 +307,7 @@ fn run(args: Args) -> Result<(), String> {
                             SearchIndex::build_with_rtis_curation(
                                 &platform,
                                 &catalog,
-                                &rtis,
+                                export_path,
                                 overlay_path,
                                 &index,
                             )

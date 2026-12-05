@@ -39,8 +39,8 @@
         "name = 'k_meta'"
       ],
       "owner": "architect",
-      "disposition": "S2 完成后消除：domain 新增 rt poc export-index 产出中性索引，core 改读中性索引不读私有表",
-      "note": "直读 domain 私有表 poc/k_meta schema（SQL FROM/JOIN/表存在性探测），最硬耦合。字段命名（poc_category 等）不在本规则：core 索引表自身也用该命名，且中性索引可保留同名字段。"
+      "disposition": "S2 已消除（2026-12-05）：domain 侧 rtis-kit::export 产出中性索引（rt poc export-index），core 只读该 JSON，不再出现 poc/k_meta 表名",
+      "note": "直读 domain 私有表 poc/k_meta schema（SQL FROM/JOIN/表存在性探测），最硬耦合。S2 后 core 不再触碰 domain 库；patterns 保留为防复发闸（含 sqlite_master 探测），一旦有人再把私有表读法写回内核即变红。"
     },
     {
       "rule": "DC-C4",

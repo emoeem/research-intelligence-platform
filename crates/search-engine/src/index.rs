@@ -142,7 +142,7 @@ impl SearchIndex {
     pub fn rebuild_with_rtis_curation(
         platform: &Pool,
         catalog: &Pool,
-        rtis: &Pool,
+        export_path: &Path,
         overlay_path: &Path,
         index: &Pool,
     ) -> Result<BuildReport, SearchError> {
@@ -151,7 +151,7 @@ impl SearchIndex {
             catalog,
             index,
             true,
-            Some((rtis, overlay_path)),
+            Some((export_path, overlay_path)),
             None,
         )
     }
@@ -161,7 +161,7 @@ impl SearchIndex {
         platform: &Pool,
         plugin_db: &Pool,
         catalog: &Pool,
-        rtis: &Pool,
+        export_path: &Path,
         overlay_path: &Path,
         index: &Pool,
     ) -> Result<BuildReport, SearchError> {
@@ -170,7 +170,7 @@ impl SearchIndex {
             catalog,
             index,
             true,
-            Some((rtis, overlay_path)),
+            Some((export_path, overlay_path)),
             Some(plugin_db),
         )
     }
@@ -180,7 +180,7 @@ impl SearchIndex {
         platform: &Pool,
         plugin_db: &Pool,
         catalog: &Pool,
-        rtis: &Pool,
+        export_path: &Path,
         overlay_path: &Path,
         index: &Pool,
     ) -> Result<BuildReport, SearchError> {
@@ -189,7 +189,7 @@ impl SearchIndex {
             catalog,
             index,
             false,
-            Some((rtis, overlay_path)),
+            Some((export_path, overlay_path)),
             Some(plugin_db),
         )
     }
@@ -198,7 +198,7 @@ impl SearchIndex {
     pub fn build_with_rtis_curation(
         platform: &Pool,
         catalog: &Pool,
-        rtis: &Pool,
+        export_path: &Path,
         overlay_path: &Path,
         index: &Pool,
     ) -> Result<BuildReport, SearchError> {
@@ -207,7 +207,7 @@ impl SearchIndex {
             catalog,
             index,
             false,
-            Some((rtis, overlay_path)),
+            Some((export_path, overlay_path)),
             None,
         )
     }
@@ -226,7 +226,7 @@ impl SearchIndex {
         catalog: &Pool,
         index: &Pool,
         drop_existing: bool,
-        rtis_curation: Option<(&Pool, &Path)>,
+        rtis_curation: Option<(&Path, &Path)>,
         plugin_db: Option<&Pool>,
     ) -> Result<BuildReport, SearchError> {
         let t0 = Instant::now();
@@ -439,7 +439,7 @@ pub(crate) fn ensure_ready(pool: &Pool) -> Result<(), SearchError> {
 fn load_docs(
     platform: &Pool,
     catalog: &Pool,
-    rtis_curation: Option<(&Pool, &Path)>,
+    rtis_curation: Option<(&Path, &Path)>,
     plugin_db: Option<&Pool>,
 ) -> Result<Vec<IndexDoc>, SearchError> {
     // 1) platform resource 主行
@@ -551,9 +551,11 @@ fn load_docs(
     //    ENABLED/LOADED/ACTIVE 且来源未卸载）；禁用即撤出匹配面（重建即刷新，
     //    索引为可整库重建派生物）。表缺失（旧库/内存夹具未迁移）按空源跳过。
     load_plugin_entries(plugin_db.unwrap_or(platform), &mut docs)?;
-    if let Some((rtis, overlay_path)) = rtis_curation {
-        load_rtis_curated_pocs(rtis, overlay_path, &mut docs)?;
-        load_rtis_candidate_weapons(rtis, overlay_path, &mut docs)?;
+    if let Some((export_path, overlay_path)) = rtis_curation {
+        // 中性导出只解析一次，两个加载器共用（避免同一文件读两遍）。
+        let export = crate::neutral::load_export(export_path)?;
+        load_rtis_curated_pocs(&export, overlay_path, &mut docs)?;
+        load_rtis_candidate_weapons(&export, overlay_path, &mut docs)?;
     }
     load_platform_skills(platform, &mut docs)?;
     load_platform_tools(platform, &mut docs)?;
@@ -925,7 +927,7 @@ struct RtisCandidateRow {
 /// The loader reads metadata only: it deliberately excludes content, usage,
 /// verified_note and local source files from the retrieval projection.
 fn load_rtis_candidate_weapons(
-    rtis: &Pool,
+    export: &crate::neutral::NeutralExport,
     overlay_path: &Path,
     docs: &mut Vec<IndexDoc>,
 ) -> Result<(), SearchError> {
@@ -962,29 +964,33 @@ fn load_rtis_candidate_weapons(
         .filter_map(serde_json::Value::as_i64)
         .collect();
 
-    let rows = rtis.with_conn(|c| -> rusqlite::Result<Vec<RtisCandidateRow>> {
-        let has_meta: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='k_meta')",
-            [], |row| row.get(0)
-        )?;
-        let sql = if has_meta {
-            "SELECT p.id,p.code,p.title,p.kind,p.category,p.cve,p.component,p.versions,p.severity,p.language,p.source,p.source_url,p.tags,p.verified,p.updated_at,m.evidence_level,m.lifecycle
-             FROM poc p LEFT JOIN k_meta m ON m.knowledge_id=p.id
-             WHERE lower(COALESCE(p.source,'')) <> 'nuclei' ORDER BY p.id"
-        } else {
-            "SELECT p.id,p.code,p.title,p.kind,p.category,p.cve,p.component,p.versions,p.severity,p.language,p.source,p.source_url,p.tags,p.verified,p.updated_at,NULL,NULL
-             FROM poc p WHERE lower(COALESCE(p.source,'')) <> 'nuclei' ORDER BY p.id"
-        };
-        let mut stmt = c.prepare(sql)?;
-        let mapped = stmt.query_map([], |row| Ok(RtisCandidateRow {
-            id: row.get(0)?, code: row.get(1)?, title: row.get(2)?, kind: row.get(3)?,
-            category: row.get(4)?, cve: row.get(5)?, component: row.get(6)?, versions: row.get(7)?,
-            severity: row.get(8)?, language: row.get(9)?, source: row.get(10)?, source_url: row.get(11)?,
-            tags: row.get(12)?, legacy_verified: row.get(13)?, updated_at: row.get(14)?,
-            evidence_level: row.get(15)?, knowledge_lifecycle: row.get(16)?,
-        }))?;
-        mapped.collect()
-    })?;
+    // 内核不再触碰 domain 库：候选面来自中性导出，字段名由本 crate 自己定义。
+    // 排序与「排除 nuclei 源」都在导出侧完成（rtis-kit::export），这里只重建。
+    let rows: Vec<RtisCandidateRow> = export
+        .rows
+        .iter()
+        .map(|poc| RtisCandidateRow {
+            id: poc.id,
+            code: poc.code.clone(),
+            title: poc.title.clone(),
+            kind: poc.kind.clone(),
+            category: poc.category.clone(),
+            cve: poc.cve.clone(),
+            component: poc.component.clone(),
+            versions: poc.versions.clone(),
+            severity: poc.severity.clone(),
+            language: poc.language.clone(),
+            source: poc.source.clone(),
+            source_url: poc.source_url.clone(),
+            tags: poc.tags.clone(),
+            legacy_verified: poc.verified,
+            updated_at: poc.updated_at.clone(),
+            evidence_level: poc.evidence_level.clone(),
+            knowledge_lifecycle: poc.lifecycle.clone(),
+        })
+        .collect();
+    // 候选面里的条目若已在 overlay 明确审核/排除，则不在候选通道重复出现
+    // （沿用上面从 overlay 读出的两个集合）。
 
     for row in rows {
         let RtisCandidateRow {
@@ -1135,7 +1141,7 @@ type CuratedPocRow = (
 /// Only metadata columns are selected from RTIS. POC body, description, usage,
 /// verified_note and other free-form verification material are not read.
 fn load_rtis_curated_pocs(
-    rtis: &Pool,
+    export: &crate::neutral::NeutralExport,
     overlay_path: &Path,
     docs: &mut Vec<IndexDoc>,
 ) -> Result<(), SearchError> {
@@ -1260,42 +1266,42 @@ fn load_rtis_curated_pocs(
             (None, None) => {}
         }
     }
-    let rows = rtis.with_conn(|c| -> rusqlite::Result<Vec<CuratedPocRow>> {
-        let mut out = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let id = entry
-                .get("knowledge_id")
-                .and_then(serde_json::Value::as_i64)
-                .unwrap();
-            let expected_code = entry
-                .get("code")
-                .and_then(serde_json::Value::as_str)
-                .unwrap();
-            let row = c.query_row(
-                "SELECT id, code, title, kind, category, cve, component, severity, tags
-                 FROM poc WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                        r.get(7)?,
-                        r.get(8)?,
-                    ))
-                },
-            )?;
-            if row.1 != expected_code {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-            out.push(row);
+    // 内核只在中性导出里找行 —— 不看 domain 库，也不知道 code 存在哪一列。
+    let by_id: std::collections::HashMap<i64, &crate::neutral::NeutralPoc> =
+        export.rows.iter().map(|poc| (poc.id, poc)).collect();
+    let mut rows: Vec<CuratedPocRow> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let id = entry
+            .get("knowledge_id")
+            .and_then(serde_json::Value::as_i64)
+            .expect("validated above");
+        let expected_code = entry
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .expect("validated above");
+        let Some(poc) = by_id.get(&id) else {
+            return Err(SearchError::IndexNotReady(format!(
+                "curation overlay 引用的 POC {id}（{expected_code}）不在中性导出里：\n                 overlay 与导出不是同一快照，请用同一版 `rt poc export-index` 重新导出后再建索引"
+            )));
+        };
+        if poc.code != expected_code {
+            return Err(SearchError::IndexNotReady(format!(
+                "curation overlay 的 POC {id} code=`{expected_code}`，但中性导出里是 `{}`：\n                 overlay 与导出不是同一快照（code 是 overlay 与导出之间的稳定锚，必须一致）",
+                poc.code
+            )));
         }
-        Ok(out)
-    })?;
+        rows.push((
+            poc.id,
+            poc.code.clone(),
+            poc.title.clone(),
+            poc.kind.clone(),
+            poc.category.clone(),
+            poc.cve.clone(),
+            poc.component.clone(),
+            poc.severity.clone(),
+            poc.tags.clone(),
+        ));
+    }
     for (id, _code, title, kind, category, cve, component, severity, tags) in rows {
         let entry = entries
             .iter()
@@ -1894,31 +1900,41 @@ mod tests {
 
     #[test]
     fn rtis_curated_pocs_are_indexed_with_overlay_facets_and_relations() {
-        use database::{DbPath, PoolConfig};
-        use std::time::Duration;
         let (platform, catalog, index) = fixture_pools();
-        let rtis = Pool::open(PoolConfig {
-            path: DbPath::Memory,
-            readonly: false,
-            max_connections: 1,
-            busy_timeout: Duration::from_secs(1),
-        })
-        .unwrap();
-        rtis.with_conn(|c| {
-            c.execute_batch(
-                "CREATE TABLE poc (id INTEGER PRIMARY KEY, code TEXT NOT NULL, title TEXT NOT NULL,
-                kind TEXT, category TEXT, cve TEXT, component TEXT, severity TEXT, tags TEXT,
-                versions TEXT, language TEXT, source TEXT, source_url TEXT, verified INTEGER DEFAULT 0, updated_at TEXT);
-             CREATE TABLE k_meta (knowledge_id INTEGER PRIMARY KEY, evidence_level TEXT, lifecycle TEXT, verification_basis TEXT);
-             INSERT INTO poc (id,code,title,kind,category,cve,component,severity,tags,source,verified) VALUES
-                (19, 'gateway-openapi', 'Spring Gateway OpenAPI exposure', 'poc', 'unauthorized',
-                 'CVE-2025-9999', 'Spring Cloud Gateway', 'high', 'spring,gateway,openapi','self',1),
-                (31, 'h5-token', 'H5 token signature validation', 'poc', 'auth-bypass',
-                 NULL, 'H5 API', 'high', 'token,signature','self',0),
-                (42, 'log4j-local-check', 'Log4j CVE-2021-44228 local verification helper', 'poc', 'rce',
-                 'CVE-2021-44228', 'Apache Log4j', 'critical', 'log4j,java,rce','self',1);",
-            )
-        })
+        // S2：夹具里没有 `CREATE TABLE poc`、也没有 `k_meta` —— 那两张表的内核
+        // 视野已彻底切断。内核只吃 domain 侧 `rt poc export-index` 产出的中性 JSON。
+        let export_path =
+            std::env::temp_dir().join(format!("rip-neutral-export-{}.json", std::process::id()));
+        std::fs::write(
+            &export_path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "generated_at": "2026-12-05T03:00:00Z",
+                "source_system": "rtis",
+                "row_count": 3,
+                "rows": [
+                    {"id":19,"code":"gateway-openapi","title":"Spring Gateway OpenAPI exposure",
+                     "kind":"poc","category":"unauthorized","cve":"CVE-2025-9999",
+                     "component":"Spring Cloud Gateway","severity":"high","source":"self",
+                     "source_url":"https://example.org/gateway-openapi",
+                     "tags":"spring,gateway,openapi","verified":1,
+                     "updated_at":"2026-12-01T00:00:00Z",
+                     "evidence_level":"K2","lifecycle":"Researched"},
+                    {"id":31,"code":"h5-token","title":"H5 token signature validation",
+                     "kind":"poc","category":"auth-bypass","component":"H5 API",
+                     "severity":"high","source":"self","tags":"token,signature","verified":0,
+                     "updated_at":"2026-12-01T00:00:00Z",
+                     "evidence_level":"K0","lifecycle":"Candidate"},
+                    {"id":42,"code":"log4j-local-check",
+                     "title":"Log4j CVE-2021-44228 local verification helper",
+                     "kind":"poc","category":"rce","cve":"CVE-2021-44228",
+                     "component":"Apache Log4j","severity":"critical","language":"java",
+                     "source":"self","tags":"log4j,java,rce","verified":1,
+                     "updated_at":"2026-12-01T00:00:00Z"}
+                ]
+            }))
+            .unwrap(),
+        )
         .unwrap();
         let overlay_path =
             std::env::temp_dir().join(format!("rip-curation-test-{}.json", std::process::id()));
@@ -1947,7 +1963,7 @@ mod tests {
         let report = SearchIndex::rebuild_with_rtis_curation(
             &platform,
             &catalog,
-            &rtis,
+            &export_path,
             &overlay_path,
             &index,
         )
@@ -2037,6 +2053,7 @@ mod tests {
             .poc_missing_evidence
             .contains(&"source_url_missing".to_string()));
         std::fs::remove_file(overlay_path).unwrap();
+        std::fs::remove_file(export_path).unwrap();
     }
 
     /// REJECTED 台账决策的排除面：overlay `excluded_knowledge_ids[]` 中的
@@ -2044,26 +2061,26 @@ mod tests {
     /// 行为不变）。
     #[test]
     fn excluded_knowledge_ids_leave_candidate_lane() {
-        use database::{DbPath, PoolConfig};
-        use std::time::Duration;
         let (platform, catalog, index) = fixture_pools();
-        let rtis = Pool::open(PoolConfig {
-            path: DbPath::Memory,
-            readonly: false,
-            max_connections: 1,
-            busy_timeout: Duration::from_secs(1),
-        })
-        .unwrap();
-        rtis.with_conn(|c| {
-            c.execute_batch(
-                "CREATE TABLE poc (id INTEGER PRIMARY KEY, code TEXT NOT NULL, title TEXT NOT NULL,
-                kind TEXT, category TEXT, cve TEXT, component TEXT, severity TEXT, tags TEXT,
-                versions TEXT, language TEXT, source TEXT, source_url TEXT, verified INTEGER DEFAULT 0, updated_at TEXT);
-             INSERT INTO poc (id,code,title,kind,category,source) VALUES
-                (7, 'excluded-one', 'Excluded weapon candidate', 'poc', 'rce', 'self'),
-                (8, 'kept-one', 'Kept weapon candidate', 'poc', 'rce', 'self');",
-            )
-        })
+        // S2：候选面同样只吃中性导出，内核不再建 poc 表。
+        let export_path =
+            std::env::temp_dir().join(format!("rip-neutral-excluded-{}.json", std::process::id()));
+        std::fs::write(
+            &export_path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "generated_at": "2026-12-05T03:00:00Z",
+                "source_system": "rtis",
+                "row_count": 2,
+                "rows": [
+                    {"id":7,"code":"excluded-one","title":"Excluded weapon candidate",
+                     "kind":"poc","category":"rce","source":"self","verified":0},
+                    {"id":8,"code":"kept-one","title":"Kept weapon candidate",
+                     "kind":"poc","category":"rce","source":"self","verified":0}
+                ]
+            }))
+            .unwrap(),
+        )
         .unwrap();
         let overlay_path =
             std::env::temp_dir().join(format!("rip-curation-excluded-{}.json", std::process::id()));
@@ -2082,7 +2099,7 @@ mod tests {
         let _report = SearchIndex::rebuild_with_rtis_curation(
             &platform,
             &catalog,
-            &rtis,
+            &export_path,
             &overlay_path,
             &index,
         )
@@ -2097,6 +2114,7 @@ mod tests {
             "unexcluded candidate stays in the lane: {ids:?}"
         );
         std::fs::remove_file(overlay_path).unwrap();
+        std::fs::remove_file(export_path).unwrap();
     }
 
     #[test]

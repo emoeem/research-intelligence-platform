@@ -23,6 +23,7 @@
 pub mod error;
 pub mod index;
 pub mod model;
+pub mod neutral;
 pub mod query;
 pub mod tokenizer;
 pub mod weights;
@@ -33,4 +34,5 @@ pub use model::{
     BuildReport, Hits, IndexDoc, SearchFilters, SearchHit, SearchIdentity, SearchQuery,
     WeightsSnapshot,
 };
+pub use neutral::{load_export, parse_export, NeutralExport, NeutralPoc, NEUTRAL_EXPORT_SCHEMA_VERSION};
 pub use query::SearchEngine;

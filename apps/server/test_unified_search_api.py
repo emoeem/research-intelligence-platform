@@ -100,11 +100,13 @@ class UnifiedSearchApiTests(unittest.TestCase):
     def test_v7_index_is_rebuilt_even_when_source_mtimes_are_older(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            sources = [root / name for name in ("platform.db", "plugin.db", "catalog.db", "rtis.db", "overlay.json")]
+            sources = [root / name for name in ("platform.db", "plugin.db", "catalog.db", "overlay.json",
+                                                "derived/rtis-neutral-index.json")]
             for source in sources:
+                source.parent.mkdir(parents=True, exist_ok=True)
                 source.write_text("source", encoding="utf-8")
             index = root / "derived" / "search.db"
-            index.parent.mkdir()
+            index.parent.mkdir(parents=True, exist_ok=True)
             conn = sqlite3.connect(index)
             conn.execute("CREATE TABLE search_index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             conn.execute("INSERT INTO search_index_meta VALUES ('schema_version', '7')")
@@ -113,6 +115,9 @@ class UnifiedSearchApiTests(unittest.TestCase):
             binary = root / "rp-search-index"
             binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             binary.chmod(0o755)
+            rt_bin = root / "rt"
+            rt_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            rt_bin.chmod(0o755)
             future = max(path.stat().st_mtime for path in sources) + 10
             os.utime(index, (future, future))
 
@@ -120,10 +125,11 @@ class UnifiedSearchApiTests(unittest.TestCase):
                 patch.object(module, "DB_PATH", str(sources[0])),
                 patch.object(module, "PLUGIN_DB_PATH", str(sources[1])),
                 patch.object(module, "CURATED_SEARCH_CATALOG_DB", str(sources[2])),
-                patch.object(module, "CURATED_SEARCH_RTIS_DB", str(sources[3])),
+                patch.object(module, "CURATED_SEARCH_RTIS_EXPORT", str(sources[4])),
                 patch.object(module, "CURATED_SEARCH_OVERLAY", str(sources[4])),
                 patch.object(module, "CURATED_SEARCH_INDEX_DB", str(index)),
                 patch.object(module, "CURATED_SEARCH_BIN", str(binary)),
+                patch.object(module, "RT_BIN", str(rt_bin)),
                 patch.object(module, "REPO_ROOT", temp),
                 patch.object(
                     module.subprocess,
@@ -133,16 +139,25 @@ class UnifiedSearchApiTests(unittest.TestCase):
             ):
                 module._ensure_curated_search_index()
 
-            command = run.call_args.args[0]
+            # 第一次调用是 domain 侧中性导出，第二次才是索引构建。
+            self.assertEqual(len(run.call_args_list), 2)
+            export_cmd = run.call_args_list[0].args[0]
+            self.assertEqual(export_cmd[1:4], ["poc", "export-index", "--out"])
+            self.assertEqual(export_cmd[4], str(sources[4]))
+            command = run.call_args_list[1].args[0]
             self.assertIn("--plugin-db", command)
             self.assertEqual(command[command.index("--plugin-db") + 1], str(sources[1]))
+            self.assertEqual(command[command.index("--rtis-export") + 1], str(sources[4]))
+            self.assertNotIn("--rtis-db", command)
             self.assertIn("--rebuild", command)
 
     def test_fresh_v8_index_is_reused(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            sources = [root / name for name in ("platform.db", "plugin.db", "catalog.db", "rtis.db", "overlay.json")]
+            sources = [root / name for name in ("platform.db", "plugin.db", "catalog.db", "overlay.json",
+                                                "derived/rtis-neutral-index.json")]
             for source in sources:
+                source.parent.mkdir(parents=True, exist_ok=True)
                 source.write_text("source", encoding="utf-8")
             index = root / "search.db"
             conn = sqlite3.connect(index)
@@ -157,13 +172,29 @@ class UnifiedSearchApiTests(unittest.TestCase):
                 patch.object(module, "DB_PATH", str(sources[0])),
                 patch.object(module, "PLUGIN_DB_PATH", str(sources[1])),
                 patch.object(module, "CURATED_SEARCH_CATALOG_DB", str(sources[2])),
-                patch.object(module, "CURATED_SEARCH_RTIS_DB", str(sources[3])),
+                patch.object(module, "CURATED_SEARCH_RTIS_EXPORT", str(sources[4])),
                 patch.object(module, "CURATED_SEARCH_OVERLAY", str(sources[4])),
                 patch.object(module, "CURATED_SEARCH_INDEX_DB", str(index)),
-                patch.object(module.subprocess, "run") as run,
+                patch.object(module, "RT_BIN", str(_fake_rt(root))),
+                patch.object(
+                    module.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, "", ""),
+                ) as run,
             ):
                 module._ensure_curated_search_index()
-            run.assert_not_called()
+            # 导出必须跑（否则无法判断 domain 是否有新数据）；
+            # 但索引无需重建，因此只能有导出这一次调用。
+            self.assertEqual(len(run.call_args_list), 1)
+            self.assertEqual(run.call_args_list[0].args[0][1], "poc")
+
+
+def _fake_rt(root: Path) -> Path:
+    rt_bin = root / "rt"
+    if not rt_bin.exists():
+        rt_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        rt_bin.chmod(0o755)
+    return rt_bin
 
 
 if __name__ == "__main__":

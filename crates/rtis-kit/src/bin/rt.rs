@@ -9,6 +9,7 @@
 //! rt poc update  [--id N] [--code V] [--verified] [--unverified] [--note T]
 //!                [--severity V] [--tags V] [--description V] [--usage V]
 //!                [--content-file F] [--json]
+//! rt poc export-index [--out F] [--json]
 //! rt kb stats    [--json]
 //! rt skill list  [--role V] [--json]
 //! rt skill get   NAME [--json]
@@ -418,6 +419,36 @@ fn cmd_poc_update(a: &Args) -> Result<(), String> {
             s_of(&v, "code"),
             updated
         );
+    }
+    Ok(())
+}
+
+/// 导出中性检索投影：把「检索需要什么」写成一份与 domain 表结构无关的 JSON。
+///
+/// 内核（`search-engine`）只认这份文件的字段名，不再直读 `poc` / `k_meta`。
+/// 正文（`content` / `usage` / `verified_note`）不进导出，这是既有安全口径。
+fn cmd_poc_export_index(a: &Args) -> Result<(), String> {
+    let conn = poc::connect()?;
+    match a.get("out") {
+        Some(out) => {
+            let path = std::path::PathBuf::from(out);
+            let doc = rtis_kit::export::export_index_to_path(&conn, &path)?;
+            if a.has("json") {
+                emit_json(&doc);
+            } else {
+                println!(
+                    "已导出 {} 行 -> {}",
+                    doc.get("row_count")
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "?".to_string()),
+                    path.display()
+                );
+            }
+        }
+        None => {
+            let doc = rtis_kit::export::export_index(&conn)?;
+            emit_json(&doc);
+        }
     }
     Ok(())
 }
@@ -884,6 +915,8 @@ fn usage() -> String {
   rt poc update  [--id N] [--code V] [--verified] [--unverified] [--note T]
                  [--severity V] [--tags V] [--description V] [--usage V]
                  [--content-file F] [--json]
+  rt poc export-index [--out F] [--json]
+                 导出中性检索投影（元数据 only，不含正文），供内核构建索引
   rt kb stats    [--json]
   rt skill list  [--role V] [--json]
   rt skill get   NAME [--json]
@@ -914,6 +947,7 @@ fn main() -> ExitCode {
         ("poc", "add") => cmd_poc_add(&a),
         ("poc", "use") => cmd_poc_use(&a),
         ("poc", "update") => cmd_poc_update(&a),
+        ("poc", "export-index") => cmd_poc_export_index(&a),
         ("kb", "stats") => cmd_kb_stats(&a),
         ("skill", "list") => cmd_skill_list(&a),
         ("skill", "get") => cmd_skill_get(&a),

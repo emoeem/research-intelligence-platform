@@ -16,6 +16,7 @@
 
 pub mod curation;
 pub mod eri;
+pub mod export;
 pub mod paths;
 pub mod poc;
 pub mod proc;
@@ -24,5 +25,6 @@ pub mod skill;
 pub mod task;
 
 pub use eri::{bridge_gate, derive_keywords, review_from_resolve, REVIEW_FIELDS};
+pub use export::{export_index, export_index_to_path, EXPORT_FIELDS, EXPORT_SCHEMA_VERSION};
 pub use paths::{kb_path, kit_home};
 pub use poc::{add_poc, get_poc, kb_stats, search_pocs, update_poc, use_poc, SearchQuery};
