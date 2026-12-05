@@ -15,7 +15,7 @@ tool-registry = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
-# rip-semgrep-guard：源码指纹/证据摘录校验用。
+# rp-semgrep-guard：源码指纹/证据摘录校验用。
 sha2 = "0.10"
 
 [dev-dependencies]
@@ -38,5 +38,5 @@ path = "src/bin/rp-image-pin.rs"
 
 [[bin]]
 # P7：semgrep 规则包指纹闸（守卫装载前校验规则目录指纹）。
-name = "rip-semgrep-guard"
-path = "src/bin/rip-semgrep-guard.rs"
+name = "rp-semgrep-guard"
+path = "src/bin/rp-semgrep-guard.rs"

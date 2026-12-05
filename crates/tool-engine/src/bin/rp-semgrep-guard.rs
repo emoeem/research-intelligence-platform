@@ -285,7 +285,7 @@ fn main() -> ExitCode {
     }
 
     if args.len() != 3 || args[0].to_str() != Some("--output") {
-        eprintln!("usage: rip-semgrep-guard --output <ToolRun out/ file> <ToolRun in/ .py file>");
+        eprintln!("usage: rp-semgrep-guard --output <ToolRun out/ file> <ToolRun in/ .py file>");
         return ExitCode::from(2);
     }
 

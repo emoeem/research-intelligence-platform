@@ -8,8 +8,8 @@
   "description": "Use the pinned host Semgrep environment and local rules to analyze one staged Python source file; no remote rules or target scanning.",
   "runtime": {
     "type": "native_rust",
-    "binary": "/media/emo/code/pensting/research-platform/target/debug/rip-semgrep-guard",
-    "binary_sha256": "085851e20747a688aeb70e5c6bd1ecf2bf12ae439544392ade5241d65f8871a0",
+    "binary": "/media/emo/code/pensting/research-platform/target/debug/rp-semgrep-guard",
+    "binary_sha256": "93472db4f2bd0d30f54f5785260f7f99fd8d74bed32d4985a9986a6c7a28470d",
     "capability_ref": "security.semgrep",
     "argv_template": [
       "--output",
@@ -111,7 +111,7 @@
     "license": "LGPL-2.1-or-later",
     "dependencies": [
       "Semgrep 1.187.0 is provided by the existing uv tool environment; the native guard checks the complete tool and Python runtime tree fingerprint 96e786424ffcb94eb63b0cd284475e728b5a54afa8bf6f28d68715b6e5a5b280 before each scan.",
-      "The repository-native rip-semgrep-guard binary SHA-256 is pinned in runtime; local rules SHA-256 is 021ddfec2c69b0b78be51b8800d3e85645adf4a473f6c0688d28fca67532bf29."
+      "The repository-native rp-semgrep-guard binary SHA-256 is pinned in runtime; local rules SHA-256 is 021ddfec2c69b0b78be51b8800d3e85645adf4a473f6c0688d28fca67532bf29."
     ],
     "tested": "A local ToolRun analyzed one staged Python fixture and emitted the JSON report using only the pinned local rule file; metrics and version checks were disabled.",
     "known_limits": [

@@ -100,7 +100,7 @@ fn expected_fingerprint(
 #[test]
 fn seed_loads_16_entries_15_available_1_missing() {
     // P4 新增 security.trivy（pacman trivy 0.76.2）与 security.semgrep
-    // （uv tool semgrep 1.187.0，静态分析落在 rip-semgrep-guard）两条，
+    // （uv tool semgrep 1.187.0，静态分析落在 rp-semgrep-guard）两条，
     // 故基线从 16/15 上移到 18/17；missing 仍只有 pdf.mutool 一条。
     let p = provider();
     assert_eq!(p.len(), 18, "RT-0.5-C §3 十六条 + P4 两条安全工具");
