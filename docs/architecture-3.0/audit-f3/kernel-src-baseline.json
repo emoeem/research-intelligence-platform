@@ -1,5 +1,5 @@
 {
-  "note": "2026-12-05 三次更新，均无内核业务语义改动：①rip-semgrep-guard 更名 rp-semgrep-guard（ADR-001），bin 文件重命名；②清单基线跟随仓库更名重算（runtime.binary 路径 research-platform → rip-core）；③crates/intel-db/src/batch_review.rs 的 overlay/corpus 路径由常量改为 env 驱动（F5 C-5：切断 core 写 domain 目录，S1 的约定范围）。",
+  "note": "2026-12-05 三次更新，均无内核业务语义改动：①rip-semgrep-guard 更名 rp-semgrep-guard（ADR-001），bin 文件重命名；②清单基线跟随仓库更名重算（runtime.binary 路径 research-platform → rip-core）；③crates/intel-db/src/batch_review.rs 的 overlay/corpus 路径由常量改为 env 驱动（F5 C-5：切断 core 写 domain 目录，S1 的约定范围）。④crates/agent-engine/src/bin/rp-agent.rs 的 RTIS 装配点由 「RIP_RTIS_DIR 缺省 integrations/rtis」改为「只认环境变量、缺省不激活」（F5 C-4，S5）；仅装配分支与提示文案变更，检索/派发逻辑未动。",
   "kernelCrates": [
     "crates/agent-engine/src",
     "crates/tool-engine/src",
@@ -11,7 +11,7 @@
   ],
   "files": {
     "crates/agent-engine/src/agent_loop.rs": "1559ffc20d1e5b23a2c326ab0efbcc3f2d7bacab",
-    "crates/agent-engine/src/bin/rp-agent.rs": "e75e5f28d30081acb4c509f708d40dfb3e80dc25",
+    "crates/agent-engine/src/bin/rp-agent.rs": "daae81d058ff1d5c785470beab5df8e1b4491917",
     "crates/agent-engine/src/broker_link.rs": "ab0e0401fdfcf4915222c896f2bcb43c115ce633",
     "crates/agent-engine/src/control.rs": "4943dc80eb1743562fc7024972afc6c40577ee53",
     "crates/agent-engine/src/error.rs": "6847d2fbfc8f77f6f14fbec20859a05070775158",
