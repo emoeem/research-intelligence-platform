@@ -69,7 +69,7 @@ owner 的诉求（逐字）：
 ### 4. 机器判据
 
 `scripts/naming_check.py` 把上述规则变成可执行断言，退出码 0 = 合规 / 1 = 有违规。
-纳入 `scripts/verify_gates.py` 的门禁 1（契约门）。
+纳入 `scripts/verify_gates.py` 作为**门禁④**（与原三门禁并列，不混入契约门语义）。
 
 ## 后果
 

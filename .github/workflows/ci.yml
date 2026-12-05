@@ -113,9 +113,10 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
-      - name: 三条硬门禁（契约 + 依赖方向 + 单模块独立构建）
+      - name: 四道硬门禁（契约 + 依赖方向 + 单模块独立构建 + 命名规范）
         # REQ-2026-001-06 统一编排器：串接 F2 的 check_contracts（门禁①）、
-        # F4 的 arch_dep_check.py（门禁②）、逐模块 cargo build+test（门禁③）。
+        # F4 的 arch_dep_check.py（门禁②）、逐模块 cargo build+test（门禁③）、
+        # ADR-001 的 naming_check.py（门禁④）。
         # 任一失败即退出码非 0，阻止合并。定位信息（契约条目 / 违规边 file:line）
         # 由上游检查器透传，见 scripts/verify_gates.py。
         # 门禁②的判据文档见 docs/architecture-3.0/audit-f4/README.md §2；

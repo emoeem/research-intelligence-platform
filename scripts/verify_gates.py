@@ -6,6 +6,7 @@
   门禁① 模块间接口契约测试 —— 复用 F2 的 `cargo run -p knowledge-contracts --bin check_contracts`。
   门禁② 依赖方向静态检查 —— 复用 F4 的 `scripts/arch_dep_check.py`。
   门禁③ 单模块可独立构建与独立测试 —— 对指定的 L1/L2 模块逐 `cargo build/test -p <crate>`。
+  门禁④ 命名规范（ADR-001）—— `scripts/naming_check.py`：crate/bin/manifest 三层命名。
 
 设计原则（F6 不重写检查器）：
   * 本脚本只做「调用 → 收集退出码 → 透传定位信息 → 汇总退出码」，检查语义完全
@@ -17,6 +18,7 @@
     python3 scripts/verify_gates.py                 # 人读，退出码 0/1/2
     python3 scripts/verify_gates.py --json          # 机器读
     python3 scripts/verify_gates.py --gate 2        # 只跑门禁②
+    python3 scripts/verify_gates.py --gate 4        # 只跑门禁④（命名规范）
     python3 scripts/verify_gates.py --modules knowledge-contracts tool-registry  # 门禁③覆盖模块
     python3 scripts/verify_gates.py --target-dir /path/to/target  # 共享编译缓存
 
@@ -110,6 +112,16 @@ def gate_dep_direction(cwd: Path, env: dict) -> GateResult:
     return GateResult(2, "依赖方向静态检查", code == 0, code, out, findings)
 
 
+def gate_naming(cwd: Path, env: dict) -> GateResult:
+    """门禁④：命名规范（ADR-001）。scripts/naming_check.py。"""
+    script = cwd / "scripts" / "naming_check.py"
+    if not script.exists():
+        return GateResult(4, "命名规范", False, 2, "", ["scripts/naming_check.py 缺失（ADR-001 落地项 2）"])
+    code, out = run(["python3", str(script)], cwd, env)
+    findings = [l.strip() for l in out.splitlines() if l.strip().startswith("[")]
+    return GateResult(4, "命名规范", code == 0, code, out, findings)
+
+
 def gate_independent_build(cwd: Path, env: dict, modules: tuple[str, ...]) -> GateResult:
     """门禁③：单模块可独立构建与独立测试。逐模块 build + test。"""
     failures: list[str] = []
@@ -135,9 +147,9 @@ def gate_independent_build(cwd: Path, env: dict, modules: tuple[str, ...]) -> Ga
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="F6 三条硬门禁统一编排器")
+    ap = argparse.ArgumentParser(description="F6 硬门禁统一编排器（契约/依赖方向/独立构建/命名规范）")
     ap.add_argument("--json", action="store_true", help="机器可读输出")
-    ap.add_argument("--gate", type=int, choices=[1, 2, 3], help="只跑指定门禁（默认全部）")
+    ap.add_argument("--gate", type=int, choices=[1, 2, 3, 4], help="只跑指定门禁（默认全部）")
     ap.add_argument("--modules", nargs="+", default=list(DEFAULT_MODULES), help="门禁③覆盖的模块（默认 L1+L2 各一）")
     ap.add_argument("--target-dir", default=os.environ.get("CARGO_TARGET_DIR", ""), help="共享编译缓存目录")
     args = ap.parse_args()
@@ -151,9 +163,10 @@ def main() -> int:
         1: lambda: gate_contracts(REPO_ROOT, env),
         2: lambda: gate_dep_direction(REPO_ROOT, env),
         3: lambda: gate_independent_build(REPO_ROOT, env, tuple(args.modules)),
+        4: lambda: gate_naming(REPO_ROOT, env),
     }
 
-    selected = [args.gate] if args.gate else [1, 2, 3]
+    selected = [args.gate] if args.gate else [1, 2, 3, 4]
     results: list[GateResult] = []
     for g in selected:
         results.append(gates[g]())
@@ -185,7 +198,7 @@ def main() -> int:
             for f in r.findings[:40]:
                 print(f"    {f}")
     if all_ok:
-        print("verify_gates: OK —— 三条门禁全部通过")
+        print(f"verify_gates: OK —— {len(results)} 道门禁全部通过")
     else:
         print("verify_gates: FAIL —— 至少一道门禁失败（详见上方定位信息）")
     return exit_code
